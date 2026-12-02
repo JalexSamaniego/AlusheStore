@@ -1,8 +1,8 @@
 {
-  "versionCode": 9,
-  "versionName": "2.2.0",
-  "titulo": "Actualización v2.2.0 disponible",
-  "notas": "• La meta ahora es por base: cuenta sólo las ventas de la base activa\n• Compartir un solo artículo crea una imagen lista para estado de WhatsApp\n• El catálogo compartido usa los colores de Alushe\n• La lista de Stock muestra la foto de cada artículo",
+  "versionCode": 10,
+  "versionName": "2.3.0",
+  "titulo": "Actualización v2.3.0 disponible",
+  "notas": "• Agenda de entregas: botón nuevo junto a estadísticas\n• Ruta del día con la siguiente parada, foto del punto y Cómo llegar\n• Entregas en los puntos o a domicilio, con envío\n• Al marcar Entregada se registra la venta (y el apartado queda entregado)\n• Recordatorios antes de cada entrega: tú eliges cuándo",
   "apkUrl": "https://github.com/JalexSamaniego/AlusheStore/releases/latest/download/AlusheStore.apk",
-  "sha256": "ee4395ae7970c7f6605c710968c2313b2c8a026b849ba1736932c79f15776d40"
+  "sha256": "af94e363cbf9c6da14a8970308413ea953260702d6b5512916f6df954ba9c903"
 }
