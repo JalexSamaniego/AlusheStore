@@ -54,6 +54,11 @@ class AlusheRepository(
 
     val clientes = ClientesRepository(db, backup, ventas, almacen)
 
+    /** Agenda de entregas. Necesita el contexto para programar los avisos. */
+    val agenda: AgendaRepository? = context?.let {
+        AgendaRepository(db, it.applicationContext, clientes, inventario, ventas, almacen)
+    }
+
     private val usuarios = context?.let { com.alushestore.data.local.ActiveUserManager.getInstance(it) }
 
     /**

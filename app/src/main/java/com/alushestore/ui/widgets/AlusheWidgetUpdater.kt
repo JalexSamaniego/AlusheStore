@@ -22,6 +22,7 @@ object AlusheWidgetUpdater {
     const val EXTRA_ACTION = "extra_action"
     const val ACTION_POS_SCANNER = "pos_scanner"
     const val ACTION_TIANGUIS = "tianguis"
+    const val ACTION_AGENDA = "agenda"
 
     fun anclarWidget(context: Context, esExtendido: Boolean): Boolean {
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {

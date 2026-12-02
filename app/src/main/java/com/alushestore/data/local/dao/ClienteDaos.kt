@@ -48,6 +48,10 @@ interface ApartadoDao {
     @Query("SELECT * FROM apartados ORDER BY fecha DESC")
     suspend fun getAllApartadosSync(): List<ApartadoEntity>
 
+    /** Apartados y pedidos por entregar, para agendarlos */
+    @Query("SELECT * FROM apartados WHERE estado = 'PENDIENTE' ORDER BY fecha DESC")
+    fun getApartadosPendientes(): Flow<List<ApartadoEntity>>
+
     @Query("SELECT * FROM apartados WHERE clienteId = :clienteId")
     suspend fun getApartadosByClienteSync(clienteId: Long): List<ApartadoEntity>
 

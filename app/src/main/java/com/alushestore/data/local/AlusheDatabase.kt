@@ -318,8 +318,45 @@ val MIGRATION_9_10 = object : Migration(9, 10) {
     }
 }
 
+/**
+ * Agenda de entregas. Sólo crea una tabla nueva: no toca ventas, productos,
+ * costos ni stock.
+ */
+val MIGRATION_10_11 = object : Migration(10, 11) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("""
+            CREATE TABLE IF NOT EXISTS `entregas` (
+                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                `fecha` INTEGER NOT NULL,
+                `tipo` TEXT NOT NULL,
+                `puntoId` TEXT,
+                `lugar` TEXT NOT NULL,
+                `mapsUrl` TEXT,
+                `fotoLugar` TEXT,
+                `clienteNombre` TEXT NOT NULL,
+                `telefono` TEXT NOT NULL,
+                `descripcion` TEXT NOT NULL,
+                `monto` REAL NOT NULL,
+                `envio` REAL NOT NULL,
+                `quienEntrega` TEXT NOT NULL,
+                `estado` TEXT NOT NULL,
+                `apartadoId` INTEGER,
+                `productoIdLocal` INTEGER,
+                `productoRemotoId` INTEGER,
+                `costoUnitario` REAL NOT NULL,
+                `fotoProducto` TEXT,
+                `notas` TEXT NOT NULL,
+                `creada` INTEGER NOT NULL
+            )
+        """.trimIndent())
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_entregas_fecha` ON `entregas` (`fecha`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_entregas_estado` ON `entregas` (`estado`)")
+    }
+}
+
 @Database(
     entities = [
+        com.alushestore.data.local.entities.EntregaEntity::class,
         BaseEntity::class,
         VentaEntity::class,
         TianguisSesionEntity::class,
@@ -334,7 +371,7 @@ val MIGRATION_9_10 = object : Migration(9, 10) {
         CorteVendedorEntity::class,
         MovimientoPendienteEntity::class
     ],
-    version = 10,
+    version = 11,
     exportSchema = false
 )
 abstract class AlusheDatabase : RoomDatabase() {
@@ -349,6 +386,7 @@ abstract class AlusheDatabase : RoomDatabase() {
     abstract fun inventarioDao(): InventarioDao
     abstract fun corteDao(): CorteDao
     abstract fun movimientoPendienteDao(): MovimientoPendienteDao
+    abstract fun entregaDao(): com.alushestore.data.local.dao.EntregaDao
 
     /**
      * Vuelca transacciones de SQLite WAL (Write-Ahead Logging) al archivo principal.
@@ -375,7 +413,7 @@ abstract class AlusheDatabase : RoomDatabase() {
                 .addMigrations(
                     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4,
                     MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
-                    MIGRATION_8_9, MIGRATION_9_10
+                    MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11
                 )
                 // SIN fallbackToDestructiveMigration, a propósito.
                 //

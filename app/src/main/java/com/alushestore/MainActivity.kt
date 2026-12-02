@@ -29,6 +29,7 @@ class AlusheApp : Application() {
         super.onCreate()
         AppUpdateManager.limpiarApksResiduales(this)
         AppUpdateManager.initNotificationChannel(this)
+        com.alushestore.workers.AgendaRecordatorios.crearCanal(this)
 
         // Programar verificación periódica de actualizaciones cada 6 horas en segundo plano
         try {
@@ -78,6 +79,8 @@ class MainActivity : ComponentActivity() {
         intent?.getStringExtra(com.alushestore.ui.widgets.AlusheWidgetUpdater.EXTRA_ACTION)?.let {
             pendingShortcutAction = it
         }
+        intent?.getLongExtra(com.alushestore.workers.AgendaRecordatorios.EXTRA_ENTREGA_ID, -1L)
+            ?.takeIf { it > 0 }?.let { pendingEntregaId = it }
 
         // Solicitar permiso de notificaciones en Android 13+ (API 33+)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -107,9 +110,13 @@ class MainActivity : ComponentActivity() {
         intent?.getStringExtra(com.alushestore.ui.widgets.AlusheWidgetUpdater.EXTRA_ACTION)?.let {
             pendingShortcutAction = it
         }
+        intent?.getLongExtra(com.alushestore.workers.AgendaRecordatorios.EXTRA_ENTREGA_ID, -1L)
+            ?.takeIf { it > 0 }?.let { pendingEntregaId = it }
     }
 
     companion object {
         var pendingShortcutAction: String? = null
+        /** Entrega que se abrió desde un recordatorio */
+        var pendingEntregaId: Long? = null
     }
 }

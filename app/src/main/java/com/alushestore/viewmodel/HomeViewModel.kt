@@ -190,6 +190,12 @@ class HomeViewModel(
         mostrarMensaje("Perfiles de usuario actualizados ✓")
     }
 
+    /** Entregas que faltan hoy, para el número sobre el botón de la agenda */
+    val entregasPendientesHoy: StateFlow<Int> = run {
+        val hoy = AgendaViewModel.inicioDelDia(System.currentTimeMillis())
+        repository.agenda?.contarPendientesEntre(hoy, hoy + AgendaViewModel.DIA) ?: flowOf(0)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
     // ── Caja del día y metas ─────────────────────────────────────────────────
 
     /** Cuánto entró hoy en efectivo, transferencia y tarjeta (base activa) */

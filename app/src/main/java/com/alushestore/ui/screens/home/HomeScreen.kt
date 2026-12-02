@@ -62,9 +62,11 @@ fun HomeScreen(
     onNavigateToEstadisticas: () -> Unit,
     onNavigateToTianguis: () -> Unit = {},
     onNavigateToClientes: () -> Unit = {},
-    onNavigateToInventario: () -> Unit = {}
+    onNavigateToInventario: () -> Unit = {},
+    onNavigateToAgenda: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val entregasHoy by viewModel.entregasPendientesHoy.collectAsStateWithLifecycle()
     val vendedorActivo by viewModel.vendedorActivo.collectAsStateWithLifecycle()
     val usuario1 by viewModel.usuario1.collectAsStateWithLifecycle()
     val usuario2 by viewModel.usuario2.collectAsStateWithLifecycle()
@@ -160,6 +162,8 @@ fun HomeScreen(
                 onBasesClick = onNavigateToBases,
                 onDriveClick = { viewModel.respaldarEnDrive() },
                 onEstadisticasClick = onNavigateToEstadisticas,
+                onAgendaClick = onNavigateToAgenda,
+                entregasHoy = entregasHoy,
                 onMetasClick = { mostrarMetas = true },
                 onExportarClick = {
                     viewModel.exportarBaseActiva { uri ->
@@ -592,6 +596,8 @@ fun AlusheHeader(
     onBasesClick: () -> Unit,
     onDriveClick: () -> Unit,
     onEstadisticasClick: () -> Unit,
+    onAgendaClick: () -> Unit = {},
+    entregasHoy: Int = 0,
     onMetasClick: () -> Unit = {},
     onExportarClick: () -> Unit = {},
     onCheckUpdateClick: () -> Unit = {}
@@ -654,6 +660,28 @@ fun AlusheHeader(
                         tint = AlusheCream.copy(alpha = 0.85f),
                         modifier = Modifier.size(20.dp)
                     )
+                }
+                // Agenda, con cuántas entregas faltan hoy
+                IconButton(
+                    onClick = onAgendaClick,
+                    modifier = Modifier.size(38.dp).bounce()
+                ) {
+                    BadgedBox(
+                        badge = {
+                            if (entregasHoy > 0) {
+                                Badge(containerColor = AlusheGreen, contentColor = AlusheInk) {
+                                    Text("$entregasHoy", fontFamily = Montserrat, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                                }
+                            }
+                        }
+                    ) {
+                        Icon(
+                            Icons.Default.EventNote,
+                            contentDescription = "Agenda",
+                            tint = if (entregasHoy > 0) AlusheGreen else AlusheCream.copy(alpha = 0.85f),
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
                 IconButton(
                     onClick = onDriveClick,

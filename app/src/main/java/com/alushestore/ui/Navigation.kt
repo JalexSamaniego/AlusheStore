@@ -41,6 +41,7 @@ object Destinations {
     const val TIANGUIS = "tianguis"
     const val CLIENTES = "clientes"
     const val INVENTARIO = "inventario"
+    const val AGENDA = "agenda"
     const val CLIENTE_DETALLE = "cliente/{clienteId}"
     fun clienteDetalle(id: Long) = "cliente/$id"
 }
@@ -115,6 +116,10 @@ fun AlusheNavGraph() {
                             com.alushestore.MainActivity.pendingShortcutAction = null
                             navController.navigate(Destinations.TIANGUIS)
                         }
+                        com.alushestore.ui.widgets.AlusheWidgetUpdater.ACTION_AGENDA -> {
+                            com.alushestore.MainActivity.pendingShortcutAction = null
+                            navController.navigate(Destinations.AGENDA)
+                        }
                     }
                 }
             )
@@ -135,6 +140,10 @@ fun AlusheNavGraph() {
                         com.alushestore.MainActivity.pendingShortcutAction = null
                         navController.navigate(Destinations.TIANGUIS)
                     }
+                    com.alushestore.ui.widgets.AlusheWidgetUpdater.ACTION_AGENDA -> {
+                        com.alushestore.MainActivity.pendingShortcutAction = null
+                        navController.navigate(Destinations.AGENDA)
+                    }
                 }
             }
 
@@ -144,7 +153,8 @@ fun AlusheNavGraph() {
                 onNavigateToEstadisticas = { navController.navigate(Destinations.estadisticas()) },
                 onNavigateToTianguis = { navController.navigate(Destinations.TIANGUIS) },
                 onNavigateToClientes = { navController.navigate(Destinations.CLIENTES) },
-                onNavigateToInventario = { navController.navigate(Destinations.INVENTARIO) }
+                onNavigateToInventario = { navController.navigate(Destinations.INVENTARIO) },
+                onNavigateToAgenda = { navController.navigate(Destinations.AGENDA) }
             )
         }
 
@@ -210,6 +220,21 @@ fun AlusheNavGraph() {
             ClienteDetalleScreen(
                 viewModel = vm,
                 onBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(Destinations.AGENDA) {
+            val vm: com.alushestore.viewmodel.AgendaViewModel = viewModel(
+                factory = com.alushestore.viewmodel.AgendaViewModelFactory(repository, context)
+            )
+            // Si se abrió desde un recordatorio, esa entrega se muestra lista para cobrar
+            val desdeAviso = remember {
+                com.alushestore.MainActivity.pendingEntregaId.also { com.alushestore.MainActivity.pendingEntregaId = null }
+            }
+            com.alushestore.ui.screens.agenda.AgendaScreen(
+                viewModel = vm,
+                onBack = { navController.popBackStack() },
+                entregaInicial = desdeAviso
             )
         }
 
