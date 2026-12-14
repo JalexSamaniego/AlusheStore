@@ -1,8 +1,8 @@
 {
-  "versionCode": 10,
-  "versionName": "2.3.0",
-  "titulo": "Actualización v2.3.0 disponible",
-  "notas": "• Agenda de entregas: botón nuevo junto a estadísticas\n• Ruta del día con la siguiente parada, foto del punto y Cómo llegar\n• Entregas en los puntos o a domicilio, con envío\n• Al marcar Entregada se registra la venta (y el apartado queda entregado)\n• Recordatorios antes de cada entrega: tú eliges cuándo",
+  "versionCode": 11,
+  "versionName": "2.3.1",
+  "titulo": "Actualización v2.3.1 disponible",
+  "notas": "• Al marcar Entregado un apartado con saldo pendiente ahora pide método de pago y lo liquida en la base activa\n• Los anticipos al crear un apartado ya se pueden ingresar directo a la base activa con método de pago\n• Los abonos y anticipos entran a la base con el vendedor activo para sumar en metas y cortes\n• Al eliminar un abono también se descuenta de la base abierta actual\n• Reserva sincronizada (local y almacén compartido) y reactivación segura de stock",
   "apkUrl": "https://github.com/JalexSamaniego/AlusheStore/releases/latest/download/AlusheStore.apk",
-  "sha256": "af94e363cbf9c6da14a8970308413ea953260702d6b5512916f6df954ba9c903"
+  "sha256": "404829f272315cdd32683e2f6134185ee23a32ba62f75fa991d8c5b1bfbd841e"
 }
