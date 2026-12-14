@@ -74,13 +74,18 @@ class AgendaRepository(
 
         val apartado = entrega.apartadoId?.let { db.apartadoDao().getApartadoByIdSync(it) }
         when {
-            apartado != null && apartado.estado == EstadoApartado.PENDIENTE -> {
-                if (apartado.saldo > 0) {
-                    clientes.registrarAbono(apartado.id, apartado.saldo, "Liquidado al entregar", baseId, metodoPago = metodoPago)
+            entrega.apartadoId != null -> {
+                // Si el apartado ya había sido entregado desde Clientes, no se vuelve a cobrar
+                if (apartado != null && apartado.estado == EstadoApartado.PENDIENTE) {
+                    clientes.entregarApartado(
+                        apartadoId = apartado.id,
+                        liquidarSaldo = true,
+                        baseId = baseId,
+                        metodoPago = metodoPago,
+                        vendedor = vendedor,
+                        notaAbono = "Liquidado al entregar"
+                    )
                 }
-                // Se relee: el abono acaba de cambiar el anticipo
-                val actual = db.apartadoDao().getApartadoByIdSync(apartado.id) ?: apartado
-                clientes.cambiarEstadoApartado(actual, EstadoApartado.ENTREGADO)
             }
 
             entrega.productoIdLocal != null || entrega.productoRemotoId != null -> {

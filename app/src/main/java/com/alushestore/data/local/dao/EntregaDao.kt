@@ -33,4 +33,12 @@ interface EntregaDao {
     /** Para el número sobre el botón de la agenda */
     @Query("SELECT COUNT(*) FROM entregas WHERE estado = 'PENDIENTE' AND fecha >= :desde AND fecha < :hasta")
     fun contarPendientesEntre(desde: Long, hasta: Long): Flow<Int>
+
+    /** Entregas pendientes vinculadas a un apartado específico */
+    @Query("SELECT * FROM entregas WHERE apartadoId = :apartadoId AND estado = 'PENDIENTE'")
+    suspend fun pendientesPorApartado(apartadoId: Long): List<EntregaEntity>
+
+    /** Mantiene el saldo por cobrar de la ruta al día cuando entra o se borra un abono */
+    @Query("UPDATE entregas SET monto = :nuevoSaldo WHERE apartadoId = :apartadoId AND estado = 'PENDIENTE'")
+    suspend fun actualizarMontoPendienteDeApartado(apartadoId: Long, nuevoSaldo: Double)
 }

@@ -7,8 +7,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -21,14 +23,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.alushestore.data.local.entities.AbonoEntity
 import com.alushestore.data.local.entities.ApartadoConAbonos
-import com.alushestore.data.local.entities.ApartadoEntity
 import com.alushestore.data.local.entities.ClienteEntity
 import com.alushestore.data.local.entities.EstadoApartado
 import com.alushestore.data.local.entities.MetodoPago
@@ -139,74 +139,82 @@ fun ClienteDetalleScreen(
             }
         }
     ) { paddingValues ->
-
         if (uiState.isLoading) {
             Box(Modifier.fillMaxSize().padding(paddingValues), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = AlusheGreen)
             }
-            return@Scaffold
-        }
-
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(paddingValues),
-            contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 120.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    StatCard(
-                        label = "Por cobrar",
-                        valor = uiState.saldoPendiente.toMXN(),
-                        modifier = Modifier.weight(1f),
-                        esDestacada = true
-                    )
-                    StatCard(
-                        label = "Pendientes",
-                        valor = uiState.countPendientes.toString(),
-                        modifier = Modifier.weight(1f),
-                        accentColor = AlusheInk
-                    )
-                }
-            }
-
-            if (!cliente?.notas.isNullOrBlank()) {
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().padding(paddingValues),
+                contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 120.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 item {
-                    Text(
-                        cliente!!.notas,
-                        fontFamily = DmSans,
-                        fontSize = 13.sp,
-                        color = AlusheInkMid,
-                        modifier = Modifier.padding(horizontal = 4.dp)
-                    )
-                }
-            }
-
-            if (uiState.apartados.isEmpty()) {
-                item {
-                    EmptyState(
-                        titulo = "Sin apartados ni pedidos",
-                        subtitulo = "Toca el botón verde para anotar lo que este cliente aparta o pide",
-                        emoji = "📦",
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp)
-                    )
-                }
-            } else {
-                items(uiState.apartados, key = { it.apartado.id }) { item ->
-                    Box(modifier = Modifier.animateItemPlacement()) {
-                        ApartadoCard(
-                            item = item,
-                            onEdit = { viewModel.abrirEditApartadoSheet(item.apartado) },
-                            onDelete = { viewModel.eliminarApartado(item.apartado.id) },
-                            onEntregar = { viewModel.marcarEntregado(item.apartado) },
-                            onCancelar = { viewModel.marcarCancelado(item.apartado) },
-                            onReactivar = { viewModel.reactivar(item.apartado) },
-                            onAbonar = { viewModel.abrirAbonarSheet(item) },
-                            onEliminarAbono = { abono -> viewModel.eliminarAbono(abono) },
-                            onVerComprobante = { viewModel.abrirComprobante(item) }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        StatCard(
+                            label = "Por cobrar",
+                            valor = uiState.saldoPendiente.toMXN(),
+                            modifier = Modifier.weight(1f),
+                            esDestacada = true
                         )
+                        StatCard(
+                            label = "Pendientes",
+                            valor = uiState.countPendientes.toString(),
+                            modifier = Modifier.weight(1f),
+                            accentColor = AlusheInk
+                        )
+                    }
+                }
+
+                if (!cliente?.notas.isNullOrBlank()) {
+                    item {
+                        Text(
+                            cliente!!.notas,
+                            fontFamily = DmSans,
+                            fontSize = 13.sp,
+                            color = AlusheInkMid,
+                            modifier = Modifier.padding(horizontal = 4.dp)
+                        )
+                    }
+                }
+
+                if (uiState.apartados.isEmpty()) {
+                    item {
+                        EmptyState(
+                            titulo = "Sin apartados ni pedidos",
+                            subtitulo = "Toca el botón verde para anotar lo que este cliente aparta o pide",
+                            emoji = "📦",
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp)
+                        )
+                    }
+                } else {
+                    items(uiState.apartados, key = { it.apartado.id }) { item ->
+                        Box(modifier = Modifier.animateItemPlacement()) {
+                            ApartadoCard(
+                                item = item,
+                                onEdit = { viewModel.abrirEditApartadoSheet(item) },
+                                onDelete = { viewModel.eliminarApartado(item.apartado.id) },
+                                onEntregar = {
+                                    if (item.estaLiquidado) {
+                                        viewModel.confirmarEntrega(
+                                            apartadoId = item.apartado.id,
+                                            teniaSaldo = false,
+                                            liquidarSaldo = false
+                                        )
+                                    } else {
+                                        viewModel.abrirEntregarSheet(item)
+                                    }
+                                },
+                                onCancelar = { viewModel.marcarCancelado(item.apartado) },
+                                onReactivar = { viewModel.reactivar(item.apartado) },
+                                onAbonar = { viewModel.abrirAbonarSheet(item) },
+                                onEliminarAbono = { abono -> viewModel.eliminarAbono(abono) },
+                                onVerComprobante = { viewModel.abrirComprobante(item) }
+                            )
+                        }
                     }
                 }
             }
@@ -229,6 +237,7 @@ private fun ClienteDetalleModals(
     val showAddSheet by viewModel.showAddApartadoSheet.collectAsStateWithLifecycle()
     val apartadoEditando by viewModel.apartadoEditando.collectAsStateWithLifecycle()
     val apartadoParaAbonar by viewModel.apartadoParaAbonar.collectAsStateWithLifecycle()
+    val apartadoParaEntregar by viewModel.apartadoParaEntregar.collectAsStateWithLifecycle()
     val apartadoParaComprobante by viewModel.apartadoParaComprobante.collectAsStateWithLifecycle()
 
     if (showAddSheet) {
@@ -236,23 +245,31 @@ private fun ClienteDetalleModals(
         ApartadoSheet(
             catalogo = catalogo,
             onDismiss = { viewModel.cerrarAddApartadoSheet() },
-            onSaveConProducto = { descripcion, monto, anticipo, notas, tipo, producto ->
-                viewModel.agregarApartado(descripcion, monto, anticipo, notas, tipo, producto = producto)
+            onSaveNuevo = { descripcion, monto, anticipo, notas, tipo, vincularBase, metodo, producto ->
+                viewModel.agregarApartado(
+                    descripcion = descripcion,
+                    monto = monto,
+                    anticipo = anticipo,
+                    notas = notas,
+                    tipo = tipo,
+                    vincularBaseActiva = vincularBase,
+                    metodoPago = metodo,
+                    producto = producto
+                )
                 viewModel.cerrarAddApartadoSheet()
             }
         )
     }
 
-    apartadoEditando?.let { apartado ->
+    apartadoEditando?.let { itemEditando ->
         ApartadoSheet(
-            apartadoInicial = apartado,
+            apartadoInicial = itemEditando,
             onDismiss = { viewModel.cerrarEditApartadoSheet() },
-            onSave = { descripcion, monto, anticipo, notas, tipo ->
+            onSaveEdicion = { descripcion, monto, notas, tipo ->
                 viewModel.editarApartado(
-                    apartado.copy(
+                    itemEditando.apartado.copy(
                         descripcion = descripcion,
                         monto = monto,
-                        anticipo = anticipo,
                         notas = notas,
                         tipo = tipo
                     )
@@ -275,6 +292,23 @@ private fun ClienteDetalleModals(
                     metodoPago = metodo
                 )
                 viewModel.cerrarAbonarSheet()
+            }
+        )
+    }
+
+    apartadoParaEntregar?.let { itemEntregar ->
+        EntregarApartadoSheet(
+            apartadoConAbonos = itemEntregar,
+            onDismiss = { viewModel.cerrarEntregarSheet() },
+            onConfirmar = { liquidarSaldo, vincularBase, metodo ->
+                viewModel.confirmarEntrega(
+                    apartadoId = itemEntregar.apartado.id,
+                    teniaSaldo = !itemEntregar.estaLiquidado,
+                    liquidarSaldo = liquidarSaldo,
+                    vincularBaseActiva = vincularBase,
+                    metodoPago = metodo
+                )
+                viewModel.cerrarEntregarSheet()
             }
         )
     }
@@ -305,9 +339,12 @@ private fun ApartadoCard(
     val apartado = item.apartado
     val abonos = item.abonos
     var showDeleteDialog by remember { mutableStateOf(false) }
+    var showCancelDialog by remember { mutableStateOf(false) }
+    var showEntregarLiquidadoDialog by remember { mutableStateOf(false) }
     var abonoAEliminar by remember { mutableStateOf<AbonoEntity?>(null) }
     var expandedAbonos by remember { mutableStateOf(false) }
     val pendiente = apartado.estado == EstadoApartado.PENDIENTE
+    val tienePiezaReservada = apartado.productoId != null || apartado.productoRemotoId != null
 
     Box(
         modifier = Modifier
@@ -373,12 +410,12 @@ private fun ApartadoCard(
                     )
                 }
 
-                // Montos
+                // Montos siempre sincronizados con ApartadoConAbonos
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Monto("Total", apartado.monto.toMXN(), AlusheInk, Modifier.weight(1f))
                     Monto(
                         "Abonado",
-                        (if (abonos.isNotEmpty()) item.totalAbonado else apartado.anticipo).toMXN(),
+                        item.totalAbonado.toMXN(),
                         AlusheInkMid,
                         Modifier.weight(1f)
                     )
@@ -486,12 +523,26 @@ private fun ApartadoCard(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                abono.fecha.toFechaCorta(),
-                                                fontFamily = DmSans,
-                                                fontSize = 11.sp,
-                                                color = AlusheInkLight
-                                            )
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Text(
+                                                    abono.fecha.toFechaCorta(),
+                                                    fontFamily = DmSans,
+                                                    fontSize = 11.sp,
+                                                    color = AlusheInkLight
+                                                )
+                                                if (abono.baseId != null) {
+                                                    Text(
+                                                        "· En caja",
+                                                        fontFamily = Montserrat,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        fontSize = 10.sp,
+                                                        color = AlusheGreenDark
+                                                    )
+                                                }
+                                            }
                                             if (abono.nota.isNotBlank()) {
                                                 Text(
                                                     abono.nota,
@@ -535,7 +586,13 @@ private fun ApartadoCard(
                 ) {
                     if (pendiente) {
                         TextButton(
-                            onClick = onEntregar,
+                            onClick = {
+                                if (item.estaLiquidado) {
+                                    showEntregarLiquidadoDialog = true
+                                } else {
+                                    onEntregar()
+                                }
+                            },
                             colors = ButtonDefaults.textButtonColors(contentColor = AlusheGreenDark)
                         ) {
                             Icon(Icons.Default.CheckCircle, null, modifier = Modifier.size(18.dp))
@@ -543,7 +600,7 @@ private fun ApartadoCard(
                             Text("Entregado", fontFamily = Montserrat, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         }
                         TextButton(
-                            onClick = onCancelar,
+                            onClick = { showCancelDialog = true },
                             colors = ButtonDefaults.textButtonColors(contentColor = AlusheInkLight)
                         ) {
                             Text("Cancelar", fontFamily = Montserrat, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
@@ -578,28 +635,106 @@ private fun ApartadoCard(
         }
     }
 
+    if (showEntregarLiquidadoDialog) {
+        AlertDialog(
+            onDismissRequest = { showEntregarLiquidadoDialog = false },
+            containerColor = AlusheWhite,
+            title = { Text("¿Marcar como entregado?", fontFamily = Montserrat, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "\"${apartado.descripcion}\" ya está liquidado (${apartado.monto.toMXN()}). Se marcará como entregado.",
+                    fontFamily = DmSans
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { showEntregarLiquidadoDialog = false; onEntregar() },
+                    colors = ButtonDefaults.textButtonColors(contentColor = AlusheGreenDark)
+                ) { Text("Confirmar entrega", fontFamily = Montserrat, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEntregarLiquidadoDialog = false }) {
+                    Text("Volver", fontFamily = Montserrat, color = AlusheInkMid)
+                }
+            }
+        )
+    }
+
+    if (showCancelDialog) {
+        val etiqueta = if (apartado.tipo == TipoApartado.PEDIDO) "pedido" else "apartado"
+        val detalleStock = if (tienePiezaReservada) " La pieza reservada volverá a estar disponible." else ""
+        val detalleAbonos = if (abonos.any { it.baseId != null }) {
+            "\n\nSi reembolsaste algún abono en efectivo, puedes quitarlo desde la lista de Abonos para descontarlo de la base abierta."
+        } else ""
+        AlertDialog(
+            onDismissRequest = { showCancelDialog = false },
+            containerColor = AlusheWhite,
+            title = { Text("¿Cancelar $etiqueta?", fontFamily = Montserrat, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "\"${apartado.descripcion}\" pasará a cancelado y dejará de sumar en Por cobrar.$detalleStock$detalleAbonos",
+                    fontFamily = DmSans
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { showCancelDialog = false; onCancelar() },
+                    colors = ButtonDefaults.textButtonColors(contentColor = AlusheRed)
+                ) { Text("Sí, cancelar", fontFamily = Montserrat, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCancelDialog = false }) {
+                    Text("Volver", fontFamily = Montserrat, color = AlusheInkMid)
+                }
+            }
+        )
+    }
+
     if (showDeleteDialog) {
+        val avisoBase = if (abonos.any { it.baseId != null }) {
+            " Los abonos registrados en la base abierta actual también se revertirán."
+        } else ""
+        val avisoStock = if (pendiente && tienePiezaReservada) {
+            " La pieza reservada volverá al stock disponible."
+        } else ""
         AlertDialog(
             onDismissRequest = { showDeleteDialog = false },
-            title = { Text("¿Eliminar registro?") },
-            text = { Text("Se eliminará \"${apartado.descripcion}\" por ${apartado.monto.toMXN()}. Esta acción no se puede deshacer.") },
+            containerColor = AlusheWhite,
+            title = { Text("¿Eliminar registro?", fontFamily = Montserrat, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "Se eliminará \"${apartado.descripcion}\" por ${apartado.monto.toMXN()}.$avisoStock$avisoBase Esta acción no se puede deshacer.",
+                    fontFamily = DmSans
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = { showDeleteDialog = false; onDelete() },
                     colors = ButtonDefaults.textButtonColors(contentColor = AlusheRed)
-                ) { Text("Eliminar") }
+                ) { Text("Eliminar", fontFamily = Montserrat, fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
-                TextButton(onClick = { showDeleteDialog = false }) { Text("Cancelar") }
+                TextButton(onClick = { showDeleteDialog = false }) {
+                    Text("Cancelar", fontFamily = Montserrat, color = AlusheInkMid)
+                }
             }
         )
     }
 
     abonoAEliminar?.let { abono ->
+        val avisoCaja = if (abono.baseId != null) {
+            " Si la base donde se cobró sigue abierta, también se descontará de la caja."
+        } else ""
         AlertDialog(
             onDismissRequest = { abonoAEliminar = null },
-            title = { Text("¿Eliminar abono?") },
-            text = { Text("Se eliminará el abono de ${abono.monto.toMXN()} (${abono.fecha.toFechaCorta()}). El saldo pendiente aumentará.") },
+            containerColor = AlusheWhite,
+            title = { Text("¿Eliminar abono?", fontFamily = Montserrat, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "Se eliminará el abono de ${abono.monto.toMXN()} (${abono.fecha.toFechaCorta()}). El saldo pendiente aumentará.$avisoCaja",
+                    fontFamily = DmSans
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -607,10 +742,12 @@ private fun ApartadoCard(
                         onEliminarAbono(abono)
                     },
                     colors = ButtonDefaults.textButtonColors(contentColor = AlusheRed)
-                ) { Text("Eliminar abono") }
+                ) { Text("Eliminar abono", fontFamily = Montserrat, fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
-                TextButton(onClick = { abonoAEliminar = null }) { Text("Cancelar") }
+                TextButton(onClick = { abonoAEliminar = null }) {
+                    Text("Cancelar", fontFamily = Montserrat, color = AlusheInkMid)
+                }
             }
         )
     }
@@ -663,26 +800,41 @@ private fun Monto(label: String, valor: String, color: Color, modifier: Modifier
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ApartadoSheet(
-    apartadoInicial: ApartadoEntity? = null,
+    apartadoInicial: ApartadoConAbonos? = null,
     /** Catálogo para apartar una pieza concreta. Vacío al editar. */
     catalogo: List<ProductoUnificado> = emptyList(),
     onDismiss: () -> Unit,
-    onSave: (descripcion: String, monto: Double, anticipo: Double, notas: String, tipo: TipoApartado) -> Unit = { _, _, _, _, _ -> },
-    onSaveConProducto: ((String, Double, Double, String, TipoApartado, ProductoUnificado?) -> Unit)? = null
+    onSaveEdicion: (descripcion: String, monto: Double, notas: String, tipo: TipoApartado) -> Unit = { _, _, _, _ -> },
+    onSaveNuevo: ((
+        descripcion: String,
+        monto: Double,
+        anticipo: Double,
+        notas: String,
+        tipo: TipoApartado,
+        vincularBaseActiva: Boolean,
+        metodoPago: MetodoPago,
+        producto: ProductoUnificado?
+    ) -> Unit)? = null
 ) {
     val esEdicion = apartadoInicial != null
-    var tipo by remember { mutableStateOf(apartadoInicial?.tipo ?: TipoApartado.APARTADO) }
-    var descripcion by remember { mutableStateOf(apartadoInicial?.descripcion ?: "") }
-    var monto by remember { mutableStateOf(apartadoInicial?.monto?.toInputText() ?: "") }
+    val entidad = apartadoInicial?.apartado
+    val abonadoActual = apartadoInicial?.totalAbonado ?: 0.0
+    val tienePiezaReservada = entidad?.productoId != null || entidad?.productoRemotoId != null
+
+    var tipo by remember { mutableStateOf(entidad?.tipo ?: TipoApartado.APARTADO) }
+    var descripcion by remember { mutableStateOf(entidad?.descripcion ?: "") }
+    var monto by remember { mutableStateOf(entidad?.monto?.toInputText() ?: "") }
     var productoElegido by remember { mutableStateOf<ProductoUnificado?>(null) }
     var buscarProducto by remember { mutableStateOf("") }
-    var anticipo by remember {
-        mutableStateOf(apartadoInicial?.anticipo?.takeIf { it > 0 }?.toInputText() ?: "")
-    }
-    var notas by remember { mutableStateOf(apartadoInicial?.notas ?: "") }
+    var anticipo by remember { mutableStateOf("") }
+    var metodoPagoAnticipo by remember { mutableStateOf(MetodoPago.EFECTIVO) }
+    var vincularBaseAnticipo by remember { mutableStateOf(true) }
+    var notas by remember { mutableStateOf(entidad?.notas ?: "") }
     var errorDescripcion by remember { mutableStateOf(false) }
-    var errorMonto by remember { mutableStateOf(false) }
+    var errorMontoMensaje by remember { mutableStateOf<String?>(null) }
     var errorAnticipo by remember { mutableStateOf(false) }
+
+    val anticipoPositivo = !esEdicion && (anticipo.toMontoOrNull() ?: 0.0) > 0.0
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val fieldColors = OutlinedTextFieldDefaults.colors(
@@ -711,8 +863,11 @@ private fun ApartadoSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 22.dp)
-                .padding(bottom = 36.dp),
+                .padding(bottom = 36.dp)
+                .imePadding()
+                .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(
@@ -735,25 +890,48 @@ private fun ApartadoSheet(
                 )
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TipoApartado.values().forEach { opcion ->
-                    FilterChip(
-                        selected = tipo == opcion,
-                        onClick = { tipo = opcion },
-                        label = {
-                            Text(
-                                if (opcion == TipoApartado.PEDIDO) "Pedido" else "Apartado",
-                                fontFamily = Montserrat,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 13.sp
-                            )
-                        },
-                        shape = ShapePill,
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = AlusheGreen,
-                            selectedLabelColor = AlusheWhite
-                        )
+            if (tienePiezaReservada) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(ShapeCard)
+                        .background(AlusheGreenSurface)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Default.Inventory2, contentDescription = null, tint = AlusheGreenDark, modifier = Modifier.size(16.dp))
+                    Text(
+                        "Apartado con pieza reservada del catálogo",
+                        fontFamily = DmSans,
+                        fontSize = 12.sp,
+                        color = AlusheGreenDark
                     )
+                }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TipoApartado.values().forEach { opcion ->
+                        FilterChip(
+                            selected = tipo == opcion,
+                            onClick = {
+                                tipo = opcion
+                                if (opcion == TipoApartado.PEDIDO) productoElegido = null
+                            },
+                            label = {
+                                Text(
+                                    if (opcion == TipoApartado.PEDIDO) "Pedido" else "Apartado",
+                                    fontFamily = Montserrat,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.sp
+                                )
+                            },
+                            shape = ShapePill,
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = AlusheGreen,
+                                selectedLabelColor = AlusheWhite
+                            )
+                        )
+                    }
                 }
             }
 
@@ -763,6 +941,14 @@ private fun ApartadoSheet(
             if (!esEdicion && tipo == TipoApartado.APARTADO && catalogo.isNotEmpty()) {
                 val elegido = productoElegido
                 if (elegido != null) {
+                    val etiquetaReserva = when {
+                        elegido.idLocal != null && elegido.idRemoto != null ->
+                            "Se reserva de tu inventario y del almacén compartido"
+                        elegido.esCompartido ->
+                            "Se reserva del almacén compartido"
+                        else ->
+                            "Se reserva de tu inventario"
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -779,8 +965,7 @@ private fun ApartadoSheet(
                                 maxLines = 1, overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                if (elegido.esCompartido) "Se reserva del almacén compartido"
-                                else "Se reserva de tu inventario",
+                                etiquetaReserva,
                                 fontFamily = DmSans, fontSize = 11.sp, color = AlusheGreenDark
                             )
                         }
@@ -794,16 +979,21 @@ private fun ApartadoSheet(
                         onValueChange = { buscarProducto = it },
                         label = { Text("Buscar en el catálogo (opcional)", fontFamily = Montserrat,
                             fontWeight = FontWeight.SemiBold, fontSize = 12.sp) },
-                        placeholder = { Text("Para reservar la pieza", fontFamily = DmSans) },
+                        placeholder = { Text("Nombre o SKU para reservar la pieza", fontFamily = DmSans) },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
                         shape = ShapeCard,
                         colors = fieldColors
                     )
 
-                    val q = buscarProducto.trim().lowercase()
-                    if (q.length >= 2) {
-                        val encontrados = catalogo.filter { it.nombre.lowercase().contains(q) }.take(6)
+                    val qNorm = ProductoUnificado.normalizar(buscarProducto)
+                    val qRaw = buscarProducto.trim().lowercase()
+                    if (qRaw.length >= 2) {
+                        val encontrados = catalogo.filter { p ->
+                            (qNorm.isNotBlank() && ProductoUnificado.normalizar(p.nombre).contains(qNorm)) ||
+                                p.nombre.lowercase().contains(qRaw) ||
+                                (p.sku?.lowercase()?.contains(qRaw) == true)
+                        }.take(6)
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             encontrados.forEach { p ->
                                 Row(
@@ -817,7 +1007,7 @@ private fun ApartadoSheet(
                                             monto = p.precio.toInputText()
                                             buscarProducto = ""
                                             errorDescripcion = false
-                                            errorMonto = false
+                                            errorMontoMensaje = null
                                         }
                                         .padding(horizontal = 14.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically
@@ -829,15 +1019,17 @@ private fun ApartadoSheet(
                                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f)
                                     )
+                                    Spacer(Modifier.width(8.dp))
                                     Text(
-                                        "${p.precio.toInputText()} · ${p.stockDisponible}",
-                                        fontFamily = DmSans, fontSize = 11.sp, color = AlusheGreenDark
+                                        "${p.precio.toMXN()} · ${p.stockDisponible}",
+                                        fontFamily = DmSans, fontSize = 11.sp, color = AlusheGreenDark,
+                                        softWrap = false
                                     )
                                 }
                             }
                             if (encontrados.isEmpty()) {
                                 Text(
-                                    "Nada con ese nombre. Puedes escribirlo a mano abajo.",
+                                    "Nada con ese nombre o SKU. Puedes escribirlo a mano abajo.",
                                     fontFamily = DmSans, fontSize = 11.sp, color = AlusheInkLight
                                 )
                             }
@@ -862,39 +1054,117 @@ private fun ApartadoSheet(
                 colors = fieldColors
             )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (esEdicion) {
                 OutlinedTextField(
                     value = monto,
-                    onValueChange = { monto = it; errorMonto = false; errorAnticipo = false },
+                    onValueChange = { monto = it; errorMontoMensaje = null },
                     label = { Text("Total (MXN) *", fontFamily = Montserrat,
                         fontWeight = FontWeight.SemiBold, fontSize = 12.sp) },
                     placeholder = { Text("0.00", fontFamily = DmSans) },
-                    modifier = Modifier.weight(1f),
-                    isError = errorMonto,
-                    supportingText = if (errorMonto) {
-                        { Text("Monto inválido", fontFamily = DmSans) }
-                    } else null,
+                    modifier = Modifier.fillMaxWidth(),
+                    isError = errorMontoMensaje != null,
+                    supportingText = errorMontoMensaje?.let { msg ->
+                        { Text(msg, fontFamily = DmSans) }
+                    },
                     singleLine = true,
                     shape = ShapeCard,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     colors = fieldColors
                 )
-                OutlinedTextField(
-                    value = anticipo,
-                    onValueChange = { anticipo = it; errorAnticipo = false },
-                    label = { Text("Anticipo", fontFamily = Montserrat,
-                        fontWeight = FontWeight.SemiBold, fontSize = 12.sp) },
-                    placeholder = { Text("0.00", fontFamily = DmSans) },
-                    modifier = Modifier.weight(1f),
-                    isError = errorAnticipo,
-                    supportingText = if (errorAnticipo) {
-                        { Text("No puede pasar del total", fontFamily = DmSans) }
-                    } else null,
-                    singleLine = true,
+
+                // Los pagos se administran desde Abonos para que nunca se descuadren de la caja
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = AlusheWhite),
                     shape = ShapeCard,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    colors = fieldColors
-                )
+                    border = androidx.compose.foundation.BorderStroke(1.dp, AlusheBorder)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "Abonado registrado",
+                                fontFamily = Montserrat,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                color = AlusheInk
+                            )
+                            Text(
+                                "Para agregar o quitar pagos usa Abonos en la tarjeta",
+                                fontFamily = DmSans,
+                                fontSize = 11.sp,
+                                color = AlusheInkLight
+                            )
+                        }
+                        Text(
+                            abonadoActual.toMXN(),
+                            fontFamily = Montserrat,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 14.sp,
+                            color = AlusheGreenDark
+                        )
+                    }
+                }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(
+                        value = monto,
+                        onValueChange = { monto = it; errorMontoMensaje = null; errorAnticipo = false },
+                        label = { Text("Total (MXN) *", fontFamily = Montserrat,
+                            fontWeight = FontWeight.SemiBold, fontSize = 12.sp) },
+                        placeholder = { Text("0.00", fontFamily = DmSans) },
+                        modifier = Modifier.weight(1f),
+                        isError = errorMontoMensaje != null,
+                        supportingText = errorMontoMensaje?.let { msg ->
+                            { Text(msg, fontFamily = DmSans) }
+                        },
+                        singleLine = true,
+                        shape = ShapeCard,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        colors = fieldColors
+                    )
+                    OutlinedTextField(
+                        value = anticipo,
+                        onValueChange = { anticipo = it; errorAnticipo = false },
+                        label = { Text("Anticipo", fontFamily = Montserrat,
+                            fontWeight = FontWeight.SemiBold, fontSize = 12.sp) },
+                        placeholder = { Text("0.00", fontFamily = DmSans) },
+                        modifier = Modifier.weight(1f),
+                        isError = errorAnticipo,
+                        supportingText = if (errorAnticipo) {
+                            { Text("No puede pasar del total", fontFamily = DmSans) }
+                        } else null,
+                        singleLine = true,
+                        shape = ShapeCard,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        colors = fieldColors
+                    )
+                }
+
+                // Cuando hay anticipo inicial > 0, pedir método de pago y opción de ingresar a base activa
+                AnimatedVisibility(
+                    visible = anticipoPositivo,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        MetodoPagoSelector(
+                            seleccionado = metodoPagoAnticipo,
+                            onSeleccionar = { metodoPagoAnticipo = it }
+                        )
+                        SwitchBaseActivaCard(
+                            titulo = "Ingresar anticipo en base activa",
+                            subtitulo = "Suma el anticipo como venta en la base abierta actual",
+                            checked = vincularBaseAnticipo,
+                            onCheckedChange = { vincularBaseAnticipo = it }
+                        )
+                    }
+                }
             }
 
             OutlinedTextField(
@@ -924,19 +1194,33 @@ private fun ApartadoSheet(
                     text = if (esEdicion) "Guardar" else "Agregar",
                     onClick = {
                         val montoD = monto.toMontoOrNull()
-                        val anticipoD = if (anticipo.isBlank()) 0.0 else anticipo.toMontoOrNull()
                         errorDescripcion = descripcion.isBlank()
-                        errorMonto = montoD == null || montoD <= 0
-                        errorAnticipo = anticipoD == null || anticipoD < 0 ||
-                            (montoD != null && anticipoD > montoD)
-                        if (!errorDescripcion && !errorMonto && !errorAnticipo) {
-                            if (onSaveConProducto != null) {
-                                onSaveConProducto(
-                                    descripcion.trim(), montoD!!, anticipoD!!, notas.trim(), tipo,
+                        errorMontoMensaje = when {
+                            montoD == null || montoD <= 0.0 -> "Monto inválido"
+                            esEdicion && montoD + 0.001 < abonadoActual ->
+                                "Menor a lo abonado (${abonadoActual.toMXN()})"
+                            else -> null
+                        }
+
+                        if (esEdicion) {
+                            if (!errorDescripcion && errorMontoMensaje == null) {
+                                onSaveEdicion(descripcion.trim(), montoD!!, notas.trim(), tipo)
+                            }
+                        } else {
+                            val anticipoD = if (anticipo.isBlank()) 0.0 else anticipo.toMontoOrNull()
+                            errorAnticipo = anticipoD == null || anticipoD < 0.0 ||
+                                (montoD != null && anticipoD > montoD + 0.001)
+                            if (!errorDescripcion && errorMontoMensaje == null && !errorAnticipo) {
+                                onSaveNuevo?.invoke(
+                                    descripcion.trim(),
+                                    montoD!!,
+                                    anticipoD!!,
+                                    notas.trim(),
+                                    tipo,
+                                    vincularBaseAnticipo,
+                                    metodoPagoAnticipo,
                                     productoElegido
                                 )
-                            } else {
-                                onSave(descripcion.trim(), montoD!!, anticipoD!!, notas.trim(), tipo)
                             }
                         }
                     },
@@ -963,7 +1247,7 @@ private fun AbonarSheet(
     var nota by remember { mutableStateOf("") }
     var metodoPago by remember { mutableStateOf(MetodoPago.EFECTIVO) }
     var vincularBase by remember { mutableStateOf(true) }
-    var errorMonto by remember { mutableStateOf(false) }
+    var errorMontoMensaje by remember { mutableStateOf<String?>(null) }
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val fieldColors = OutlinedTextFieldDefaults.colors(
@@ -992,8 +1276,11 @@ private fun AbonarSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 22.dp)
-                .padding(bottom = 36.dp),
+                .padding(bottom = 36.dp)
+                .imePadding()
+                .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(
@@ -1046,15 +1333,15 @@ private fun AbonarSheet(
             // Monto del abono
             OutlinedTextField(
                 value = monto,
-                onValueChange = { monto = it; errorMonto = false },
+                onValueChange = { monto = it; errorMontoMensaje = null },
                 label = { Text("Monto del abono (MXN) *", fontFamily = Montserrat,
                     fontWeight = FontWeight.SemiBold, fontSize = 12.sp) },
                 placeholder = { Text("0.00", fontFamily = DmSans) },
                 modifier = Modifier.fillMaxWidth(),
-                isError = errorMonto,
-                supportingText = if (errorMonto) {
-                    { Text("Ingresa un monto válido mayor a 0", fontFamily = DmSans) }
-                } else null,
+                isError = errorMontoMensaje != null,
+                supportingText = errorMontoMensaje?.let { msg ->
+                    { Text(msg, fontFamily = DmSans) }
+                },
                 singleLine = true,
                 shape = ShapeCard,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -1079,7 +1366,7 @@ private fun AbonarSheet(
                             modifier = Modifier
                                 .clip(ShapePill)
                                 .background(if (esLiquidar) AlusheGreenSurface else AlusheCreamDark)
-                                .clickable { monto = sug.toInputText(); errorMonto = false }
+                                .clickable { monto = sug.toInputText(); errorMontoMensaje = null }
                                 .padding(horizontal = 10.dp, vertical = 6.dp)
                         ) {
                             Text(
@@ -1108,41 +1395,12 @@ private fun AbonarSheet(
                 colors = fieldColors
             )
 
-            // Switch para vincular a base activa
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(ShapeCard)
-                    .background(AlusheWhite)
-                    .border(1.dp, AlusheBorder, ShapeCard)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        "Ingresar en base de caja activa",
-                        fontFamily = Montserrat,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp,
-                        color = AlusheInk
-                    )
-                    Text(
-                        "Suma este abono como venta en la base abierta actual",
-                        fontFamily = DmSans,
-                        fontSize = 11.sp,
-                        color = AlusheInkLight
-                    )
-                }
-                Switch(
-                    checked = vincularBase,
-                    onCheckedChange = { vincularBase = it },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = AlusheWhite,
-                        checkedTrackColor = AlusheGreen
-                    )
-                )
-            }
+            SwitchBaseActivaCard(
+                titulo = "Ingresar en base de caja activa",
+                subtitulo = "Suma este abono como venta en la base abierta actual",
+                checked = vincularBase,
+                onCheckedChange = { vincularBase = it }
+            )
 
             Spacer(Modifier.height(4.dp))
 
@@ -1160,10 +1418,13 @@ private fun AbonarSheet(
                     text = "Guardar abono",
                     onClick = {
                         val montoD = monto.toMontoOrNull()
-                        if (montoD == null || montoD <= 0) {
-                            errorMonto = true
-                        } else {
-                            onSave(montoD, nota.trim(), vincularBase, metodoPago)
+                        errorMontoMensaje = when {
+                            montoD == null || montoD <= 0.0 -> "Ingresa un monto válido mayor a 0"
+                            montoD > saldoRestante + 0.01 -> "Supera el saldo restante (${saldoRestante.toMXN()})"
+                            else -> null
+                        }
+                        if (errorMontoMensaje == null && montoD != null) {
+                            onSave(montoD.coerceAtMost(saldoRestante), nota.trim(), vincularBase, metodoPago)
                         }
                     },
                     modifier = Modifier.weight(1f),
@@ -1171,6 +1432,209 @@ private fun AbonarSheet(
                 )
             }
         }
+    }
+}
+
+// ── EntregarApartadoSheet (liquidar saldo al entregar) ────────────────────────
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EntregarApartadoSheet(
+    apartadoConAbonos: ApartadoConAbonos,
+    onDismiss: () -> Unit,
+    onConfirmar: (liquidarSaldo: Boolean, vincularBaseActiva: Boolean, metodoPago: MetodoPago) -> Unit
+) {
+    val apartado = apartadoConAbonos.apartado
+    val saldoRestante = apartadoConAbonos.saldoRestante
+    var liquidarSaldo by remember { mutableStateOf(true) }
+    var metodoPago by remember { mutableStateOf(MetodoPago.EFECTIVO) }
+    var vincularBase by remember { mutableStateOf(true) }
+
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = AlusheCream,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        dragHandle = {
+            Box(
+                modifier = Modifier
+                    .padding(top = 14.dp, bottom = 4.dp)
+                    .size(width = 40.dp, height = 4.dp)
+                    .clip(ShapePill)
+                    .background(AlusheBorder)
+            )
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 22.dp)
+                .padding(bottom = 36.dp)
+                .navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(4.dp)
+                        .height(28.dp)
+                        .clip(ShapePill)
+                        .background(AlusheGreen)
+                )
+                Column {
+                    Text(
+                        "Entregar y liquidar",
+                        fontFamily = PlayfairDisplay,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 22.sp,
+                        color = AlusheInk
+                    )
+                    Text(
+                        apartado.descripcion,
+                        fontFamily = DmSans,
+                        fontSize = 13.sp,
+                        color = AlusheInkMid
+                    )
+                }
+            }
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = AlusheWhite),
+                shape = ShapeCardLg,
+                border = androidx.compose.foundation.BorderStroke(1.dp, AlusheBorder)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Monto("Total", apartado.monto.toMXN(), AlusheInk)
+                    Monto("Abonado", apartadoConAbonos.totalAbonado.toMXN(), AlusheInkMid)
+                    Monto("Por liquidar", saldoRestante.toMXN(), AlusheGreenDark)
+                }
+            }
+
+            SwitchBaseActivaCard(
+                titulo = "Cobrar saldo restante (${saldoRestante.toMXN()})",
+                subtitulo = "Registra la liquidación completa al entregar el artículo",
+                checked = liquidarSaldo,
+                onCheckedChange = { liquidarSaldo = it }
+            )
+
+            AnimatedVisibility(
+                visible = liquidarSaldo,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    MetodoPagoSelector(
+                        seleccionado = metodoPago,
+                        onSeleccionar = { metodoPago = it }
+                    )
+                    SwitchBaseActivaCard(
+                        titulo = "Ingresar en base de caja activa",
+                        subtitulo = "Suma ${saldoRestante.toMXN()} como venta en la base abierta actual",
+                        checked = vincularBase,
+                        onCheckedChange = { vincularBase = it }
+                    )
+                }
+            }
+
+            AnimatedVisibility(
+                visible = !liquidarSaldo,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(ShapeCard)
+                        .background(AlusheRedSurface)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Default.Info, contentDescription = null, tint = AlusheRed, modifier = Modifier.size(18.dp))
+                    Text(
+                        "Se marcará como entregado sin registrar el cobro de ${saldoRestante.toMXN()} ni ingresarlo a la caja.",
+                        fontFamily = DmSans,
+                        fontSize = 12.sp,
+                        color = AlusheRed
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(4.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                AlusheButton(
+                    text = "Volver",
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                    variante = ButtonVariante.OUTLINE
+                )
+                AlusheButton(
+                    text = if (liquidarSaldo) "Cobrar y entregar" else "Solo entregar",
+                    onClick = { onConfirmar(liquidarSaldo, vincularBase, metodoPago) },
+                    modifier = Modifier.weight(1f),
+                    variante = ButtonVariante.VERDE
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SwitchBaseActivaCard(
+    titulo: String,
+    subtitulo: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(ShapeCard)
+            .background(AlusheWhite)
+            .border(1.dp, AlusheBorder, ShapeCard)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                titulo,
+                fontFamily = Montserrat,
+                fontWeight = FontWeight.Bold,
+                fontSize = 12.sp,
+                color = AlusheInk
+            )
+            Text(
+                subtitulo,
+                fontFamily = DmSans,
+                fontSize = 11.sp,
+                color = AlusheInkLight
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = AlusheWhite,
+                checkedTrackColor = AlusheGreen
+            )
+        )
     }
 }
 

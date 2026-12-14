@@ -354,6 +354,18 @@ val MIGRATION_10_11 = object : Migration(10, 11) {
     }
 }
 
+/**
+ * Enlace opcional de cada abono con la venta que generó en su base activa.
+ *
+ * Aditiva: los abonos anteriores quedan con NULL y ninguna tabla de productos,
+ * costos o ventas cambia.
+ */
+val MIGRATION_11_12 = object : Migration(11, 12) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `abonos` ADD COLUMN `ventaId` INTEGER DEFAULT NULL")
+    }
+}
+
 @Database(
     entities = [
         com.alushestore.data.local.entities.EntregaEntity::class,
@@ -371,7 +383,7 @@ val MIGRATION_10_11 = object : Migration(10, 11) {
         CorteVendedorEntity::class,
         MovimientoPendienteEntity::class
     ],
-    version = 11,
+    version = 12,
     exportSchema = false
 )
 abstract class AlusheDatabase : RoomDatabase() {
@@ -413,7 +425,7 @@ abstract class AlusheDatabase : RoomDatabase() {
                 .addMigrations(
                     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4,
                     MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
-                    MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11
+                    MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12
                 )
                 // SIN fallbackToDestructiveMigration, a propósito.
                 //

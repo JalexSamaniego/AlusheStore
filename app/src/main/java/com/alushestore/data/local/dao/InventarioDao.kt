@@ -155,6 +155,18 @@ interface InventarioDao {
     """)
     suspend fun entregarStockApartado(productoId: Long, cantidad: Int = 1, now: Long = System.currentTimeMillis())
 
+    /**
+     * Restaura en stockApartado una pieza que había sido marcada como entregada
+     * y se reactiva a pendiente, sin volver a descontar de stockDisponible.
+     */
+    @Query("""
+        UPDATE productos
+        SET stockApartado = stockApartado + :cantidad,
+            updatedAt = :now
+        WHERE id = :productoId
+    """)
+    suspend fun restaurarStockApartado(productoId: Long, cantidad: Int = 1, now: Long = System.currentTimeMillis())
+
     // ── Detalles de Venta POS ─────────────────────────────────────────────────
 
     @Query("SELECT * FROM detalles_venta WHERE ventaId = :ventaId")

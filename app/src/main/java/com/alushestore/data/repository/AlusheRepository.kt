@@ -52,7 +52,7 @@ class AlusheRepository(
         auth = context?.let { com.alushestore.data.remote.SupabaseAuthManager.getInstance(it) }
     )
 
-    val clientes = ClientesRepository(db, backup, ventas, almacen)
+    val clientes = ClientesRepository(db, backup, ventas, almacen, context?.applicationContext)
 
     /** Agenda de entregas. Necesita el contexto para programar los avisos. */
     val agenda: AgendaRepository? = context?.let {
@@ -176,8 +176,19 @@ class AlusheRepository(
         notas: String = "",
         tipo: TipoApartado = TipoApartado.APARTADO,
         baseId: Long? = null,
-        vendedor: String = "PRINCIPAL"
-    ): Long = clientes.agregarApartado(clienteId, descripcion, monto, anticipo, notas, tipo, baseId, vendedor = vendedor)
+        vendedor: String = "PRINCIPAL",
+        metodoPago: String? = null
+    ): Long = clientes.agregarApartado(
+        clienteId = clienteId,
+        descripcion = descripcion,
+        monto = monto,
+        anticipo = anticipo,
+        notas = notas,
+        tipo = tipo,
+        baseId = baseId,
+        vendedor = vendedor,
+        metodoPago = metodoPago
+    )
 
     suspend fun editarApartado(apartado: ApartadoEntity) = clientes.editarApartado(apartado)
     suspend fun eliminarApartado(apartadoId: Long) = clientes.eliminarApartado(apartadoId)
@@ -189,8 +200,9 @@ class AlusheRepository(
         nota: String = "",
         baseId: Long? = null,
         fecha: Long = System.currentTimeMillis(),
-        metodoPago: String? = null
-    ): Long = clientes.registrarAbono(apartadoId, monto, nota, baseId, fecha, metodoPago)
+        metodoPago: String? = null,
+        vendedor: String = "PRINCIPAL"
+    ): Long = clientes.registrarAbono(apartadoId, monto, nota, baseId, fecha, metodoPago, vendedor)
 
     suspend fun eliminarAbono(abono: AbonoEntity) = clientes.eliminarAbono(abono)
 

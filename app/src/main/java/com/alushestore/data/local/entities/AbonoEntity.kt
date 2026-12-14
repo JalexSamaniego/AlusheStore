@@ -23,7 +23,9 @@ data class AbonoEntity(
     val baseId: Long? = null,
     val monto: Double,
     val fecha: Long = System.currentTimeMillis(),
-    val nota: String = ""
+    val nota: String = "",
+    /** Venta generada en la base activa al registrar este abono, para poder revertirla si se elimina */
+    val ventaId: Long? = null
 )
 
 /** Relación 1 a N entre ApartadoEntity y sus Abonos registrados */
@@ -35,8 +37,8 @@ data class ApartadoConAbonos(
     )
     val abonos: List<AbonoEntity> = emptyList()
 ) {
-    /** Suma total de todos los abonos registrados */
-    val totalAbonado: Double get() = abonos.sumOf { it.monto }
+    /** Suma total de todos los abonos registrados (con respaldo al anticipo legado si no hubiera filas) */
+    val totalAbonado: Double get() = if (abonos.isNotEmpty()) abonos.sumOf { it.monto } else apartado.anticipo
 
     /** Saldo que falta por liquidar */
     val saldoRestante: Double get() = (apartado.monto - totalAbonado).coerceAtLeast(0.0)

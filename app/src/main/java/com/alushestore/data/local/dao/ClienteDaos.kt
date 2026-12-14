@@ -55,14 +55,14 @@ interface ApartadoDao {
     @Query("SELECT * FROM apartados WHERE clienteId = :clienteId")
     suspend fun getApartadosByClienteSync(clienteId: Long): List<ApartadoEntity>
 
-    @Query("SELECT SUM(monto - anticipo) FROM apartados WHERE clienteId = :clienteId AND estado = 'PENDIENTE'")
+    @Query("SELECT SUM(MAX(0.0, monto - anticipo)) FROM apartados WHERE clienteId = :clienteId AND estado = 'PENDIENTE'")
     fun getSaldoPendienteByCliente(clienteId: Long): Flow<Double?>
 
     @Query("SELECT COUNT(*) FROM apartados WHERE clienteId = :clienteId AND estado = 'PENDIENTE'")
     fun getCountPendientesByCliente(clienteId: Long): Flow<Int>
 
     @Query("""
-        SELECT clienteId, COUNT(*) AS pendientes, SUM(monto - anticipo) AS saldo
+        SELECT clienteId, COUNT(*) AS pendientes, SUM(MAX(0.0, monto - anticipo)) AS saldo
         FROM apartados WHERE estado = 'PENDIENTE' GROUP BY clienteId
     """)
     fun getResumenPorCliente(): Flow<List<ClienteResumen>>

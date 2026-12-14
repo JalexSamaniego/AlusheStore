@@ -423,49 +423,46 @@ class HomeViewModel(
         clienteId: Long,
         producto: ProductoUnificado,
         anticipo: Double,
-        notas: String = ""
+        notas: String = "",
+        vincularBaseActiva: Boolean = true,
+        metodoPago: MetodoPago = MetodoPago.EFECTIVO
     ) {
         viewModelScope.launch {
             try {
-                val idLocal = producto.idLocal
-                val idRemoto = producto.idRemoto
-
-                val mensaje = when {
-                    idLocal != null -> {
-                        repository.inventario.crearApartadoConInventario(
-                            clienteId = clienteId,
-                            productoId = idLocal,
-                            anticipo = anticipo,
-                            vendedor = vendedorActivo.value,
-                            notas = notas
-                        )
-                        repository.backup.programarRespaldoInventario()
-                        "Apartado creado y stock reservado ✓"
-                    }
-
-                    idRemoto != null -> {
-                        val r = repository.clientes.crearApartadoCompartido(
-                            clienteId = clienteId,
-                            productoRemotoId = idRemoto,
-                            descripcion = producto.nombre,
-                            monto = producto.precio,
-                            anticipo = anticipo,
-                            vendedor = vendedorActivo.value,
-                            notas = notas,
-                            costoUnitario = producto.costo
-                        )
-                        cargarCatalogoWeb()
-                        if (r.almacen is ResultadoMovimiento.Encolado) {
-                            "Apartado creado — la pieza se descuenta del almacén al volver el internet"
-                        } else {
-                            "Apartado creado y pieza sacada del almacén compartido ✓"
-                        }
-                    }
-
-                    else -> "Ese artículo no se puede apartar"
+                if (producto.idLocal == null && producto.idRemoto == null) {
+                    mostrarMensaje("Ese artículo no se puede apartar")
+                    return@launch
                 }
 
-                repository.backup.programarRespaldoClientes()
+                val baseId = if (anticipo > 0.0 && vincularBaseActiva) {
+                    _uiState.value.baseActiva?.id ?: repository.crearBase("Mi primera base")
+                } else null
+
+                val r = repository.clientes.crearApartado(
+                    clienteId = clienteId,
+                    descripcion = producto.nombre,
+                    monto = producto.precio,
+                    anticipo = anticipo,
+                    notas = notas,
+                    tipo = com.alushestore.data.local.entities.TipoApartado.APARTADO,
+                    producto = producto,
+                    baseId = baseId,
+                    vendedor = vendedorActivo.value,
+                    metodoPago = if (anticipo > 0.0) metodoPago.name else null
+                )
+
+                if (r.almacen != null) cargarCatalogoWeb()
+                val mensaje = when {
+                    r.almacen is ResultadoMovimiento.Encolado ->
+                        "Apartado creado — la pieza se descuenta del almacén al volver el internet"
+                    r.almacen != null && r.reservoLocal ->
+                        "Apartado creado y pieza reservada (local y almacén compartido) ✓"
+                    r.almacen != null ->
+                        "Apartado creado y pieza sacada del almacén compartido ✓"
+                    else ->
+                        "Apartado creado y stock reservado ✓"
+                }
+
                 cerrarAddSheet()
                 mostrarMensaje(mensaje)
             } catch (e: Exception) {

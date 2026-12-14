@@ -81,6 +81,17 @@ interface VentaDao {
     @Query("DELETE FROM ventas WHERE id = :id")
     suspend fun deleteVentaById(id: Long)
 
+    @Query("SELECT * FROM ventas WHERE id = :id")
+    suspend fun getVentaByIdSync(id: Long): VentaEntity?
+
+    /** Respaldo para abonos previos a v12 que no guardaban ventaId explícito */
+    @Query("""
+        SELECT id FROM ventas
+        WHERE baseId = :baseId AND fecha = :fecha AND ABS(monto - :monto) < 0.001
+        LIMIT 1
+    """)
+    suspend fun findVentaAbonoLegacyId(baseId: Long, fecha: Long, monto: Double): Long?
+
     /** Ids que ya están ocupados, para no pisar ventas ajenas al importar un respaldo */
     @Query("SELECT id FROM ventas WHERE id IN (:ids)")
     suspend fun getIdsExistentes(ids: List<Long>): List<Long>

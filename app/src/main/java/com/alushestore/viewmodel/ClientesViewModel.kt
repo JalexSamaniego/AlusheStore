@@ -160,11 +160,14 @@ class ClienteDetalleViewModel(
     private val _showAddApartadoSheet = MutableStateFlow(false)
     val showAddApartadoSheet: StateFlow<Boolean> = _showAddApartadoSheet.asStateFlow()
 
-    private val _apartadoEditando = MutableStateFlow<ApartadoEntity?>(null)
-    val apartadoEditando: StateFlow<ApartadoEntity?> = _apartadoEditando.asStateFlow()
+    private val _apartadoEditando = MutableStateFlow<ApartadoConAbonos?>(null)
+    val apartadoEditando: StateFlow<ApartadoConAbonos?> = _apartadoEditando.asStateFlow()
 
     private val _apartadoParaAbonar = MutableStateFlow<ApartadoConAbonos?>(null)
     val apartadoParaAbonar: StateFlow<ApartadoConAbonos?> = _apartadoParaAbonar.asStateFlow()
+
+    private val _apartadoParaEntregar = MutableStateFlow<ApartadoConAbonos?>(null)
+    val apartadoParaEntregar: StateFlow<ApartadoConAbonos?> = _apartadoParaEntregar.asStateFlow()
 
     private val catalogoRemoto = CatalogoRemotoService()
     private val _catalogoWeb = MutableStateFlow<List<ProductoRemoto>>(emptyList())
@@ -214,12 +217,8 @@ class ClienteDetalleViewModel(
     }
 
     /**
-     * Crea el apartado o pedido.
-     *
-     * Si viene [producto], además **reserva la pieza**: la del teléfono pasa de
-     * disponible a apartada, y la del almacén compartido sale por completo para
-     * que el otro teléfono no la venda. Sin producto se comporta como siempre,
-     * que es lo que se necesita para un pedido de algo que todavía no existe.
+     * Crea el apartado o pedido unificando stock local, almacén compartido y
+     * registro opcional del anticipo en la base activa con método de pago y vendedor.
      */
     fun agregarApartado(
         descripcion: String,
@@ -227,54 +226,46 @@ class ClienteDetalleViewModel(
         anticipo: Double,
         notas: String,
         tipo: TipoApartado,
-        vincularBaseActiva: Boolean = false,
+        vincularBaseActiva: Boolean = true,
+        metodoPago: MetodoPago = MetodoPago.EFECTIVO,
         producto: ProductoUnificado? = null
     ) {
         if (descripcion.isBlank()) return
         viewModelScope.launch {
             try {
-                val baseId = if (vincularBaseActiva) repository.getBaseActivaSync()?.id else null
-                val idLocal = producto?.idLocal
-                val idRemoto = producto?.idRemoto
+                val baseId = if (anticipo > 0.0 && vincularBaseActiva) {
+                    repository.getBaseActivaSync()?.id ?: repository.crearBase("Mi primera base")
+                } else null
+
+                val vendedor = repository.vendedorActivo.ifBlank { "PRINCIPAL" }
+                val r = repository.clientes.crearApartado(
+                    clienteId = clienteId,
+                    descripcion = descripcion,
+                    monto = monto,
+                    anticipo = anticipo,
+                    notas = notas,
+                    tipo = tipo,
+                    producto = producto,
+                    baseId = baseId,
+                    vendedor = vendedor,
+                    metodoPago = if (anticipo > 0.0) metodoPago.name else null
+                )
+
+                if (r.almacen != null) cargarCatalogoWeb()
 
                 val mensaje = when {
-                    // Un pedido no reserva nada: es algo que todavía no se tiene
-                    producto == null || tipo == TipoApartado.PEDIDO -> {
-                        repository.agregarApartado(clienteId, descripcion, monto, anticipo, notas, tipo, baseId)
-                        if (tipo == TipoApartado.PEDIDO) "Pedido agregado ✓" else "Apartado agregado ✓"
-                    }
-
-                    idLocal != null -> {
-                        repository.inventario.crearApartadoConInventario(
-                            clienteId = clienteId,
-                            productoId = idLocal,
-                            anticipo = anticipo,
-                            vendedor = repository.vendedorActivo.ifBlank { "PRINCIPAL" },
-                            notas = notas
-                        )
+                    tipo == TipoApartado.PEDIDO ->
+                        if (anticipo > 0.0 && baseId != null) "Pedido y anticipo registrados ✓" else "Pedido agregado ✓"
+                    r.almacen is ResultadoMovimiento.Encolado ->
+                        "Apartado creado — la pieza se descuenta del almacén al volver el internet"
+                    r.almacen != null && r.reservoLocal ->
+                        "Apartado creado y pieza reservada (local y almacén compartido) ✓"
+                    r.almacen != null ->
+                        "Apartado creado y pieza sacada del almacén compartido ✓"
+                    r.reservoLocal ->
                         "Apartado creado y pieza reservada ✓"
-                    }
-
-                    idRemoto != null -> {
-                        val r = repository.clientes.crearApartadoCompartido(
-                            clienteId = clienteId,
-                            productoRemotoId = idRemoto,
-                            descripcion = descripcion,
-                            monto = monto,
-                            anticipo = anticipo,
-                            vendedor = repository.vendedorActivo,
-                            notas = notas,
-                            costoUnitario = producto.costo
-                        )
-                        cargarCatalogoWeb()
-                        if (r.almacen is ResultadoMovimiento.Encolado) {
-                            "Apartado creado — la pieza se descuenta del almacén al volver el internet"
-                        } else {
-                            "Apartado creado y pieza sacada del almacén compartido ✓"
-                        }
-                    }
-
-                    else -> "No se pudo identificar el producto"
+                    else ->
+                        if (anticipo > 0.0 && baseId != null) "Apartado y anticipo registrados ✓" else "Apartado agregado ✓"
                 }
 
                 mostrarMensaje(mensaje)
@@ -300,6 +291,7 @@ class ClienteDetalleViewModel(
     fun eliminarApartado(apartadoId: Long) {
         viewModelScope.launch {
             val r = repository.clientes.eliminarApartado(apartadoId)
+            if (r != null) cargarCatalogoWeb()
             mostrarMensaje(
                 when (r) {
                     is ResultadoMovimiento.Encolado ->
@@ -312,12 +304,53 @@ class ClienteDetalleViewModel(
         }
     }
 
+    fun confirmarEntrega(
+        apartadoId: Long,
+        teniaSaldo: Boolean,
+        liquidarSaldo: Boolean = true,
+        vincularBaseActiva: Boolean = true,
+        metodoPago: MetodoPago = MetodoPago.EFECTIVO
+    ) {
+        viewModelScope.launch {
+            try {
+                val baseId = if (teniaSaldo && liquidarSaldo && vincularBaseActiva) {
+                    repository.getBaseActivaSync()?.id ?: repository.crearBase("Mi primera base")
+                } else null
+                val vendedor = repository.vendedorActivo.ifBlank { "PRINCIPAL" }
+
+                when (val r = repository.clientes.entregarApartado(
+                    apartadoId = apartadoId,
+                    liquidarSaldo = liquidarSaldo,
+                    baseId = baseId,
+                    metodoPago = if (liquidarSaldo) metodoPago.name else null,
+                    vendedor = vendedor
+                )) {
+                    is ResultadoMovimiento.Rechazado ->
+                        mostrarMensaje("No se pudo: ${r.motivo}")
+                    else -> {
+                        val msg = when {
+                            teniaSaldo && liquidarSaldo && baseId != null ->
+                                "Saldo liquidado en caja y marcado como entregado ✓"
+                            teniaSaldo && liquidarSaldo ->
+                                "Saldo liquidado y marcado como entregado ✓"
+                            else ->
+                                "Marcado como entregado ✓"
+                        }
+                        mostrarMensaje(msg)
+                    }
+                }
+            } catch (e: Exception) {
+                mostrarMensaje("Error al entregar: ${e.message}")
+            }
+        }
+    }
+
     fun marcarEntregado(apartado: ApartadoEntity) {
         cambiarEstado(apartado, EstadoApartado.ENTREGADO, "Marcado como entregado ✓")
     }
 
     fun marcarCancelado(apartado: ApartadoEntity) {
-        cambiarEstado(apartado, EstadoApartado.CANCELADO, "Cancelado")
+        cambiarEstado(apartado, EstadoApartado.CANCELADO, "Apartado cancelado")
     }
 
     fun reactivar(apartado: ApartadoEntity) {
@@ -326,10 +359,6 @@ class ClienteDetalleViewModel(
 
     /**
      * Cambia el estado y devuelve/reserva la pieza, según corresponda.
-     *
-     * El mensaje que se muestra depende de qué pasó con el almacén compartido,
-     * porque no es lo mismo que la pieza ya esté de vuelta allá a que esté
-     * esperando internet.
      */
     private fun cambiarEstado(
         apartado: ApartadoEntity,
@@ -340,10 +369,14 @@ class ClienteDetalleViewModel(
             when (val r = repository.clientes.cambiarEstadoApartado(apartado, nuevoEstado)) {
                 is ResultadoMovimiento.Rechazado ->
                     mostrarMensaje("No se pudo: ${r.motivo}")
-                is ResultadoMovimiento.Encolado ->
+                is ResultadoMovimiento.Encolado -> {
+                    cargarCatalogoWeb()
                     mostrarMensaje("$mensajeOk — la pieza del almacén se ajusta al volver el internet")
-                else ->
+                }
+                else -> {
+                    if (apartado.productoRemotoId != null) cargarCatalogoWeb()
                     mostrarMensaje(mensajeOk)
+                }
             }
         }
     }
@@ -357,15 +390,19 @@ class ClienteDetalleViewModel(
     ) {
         if (monto <= 0) return
         viewModelScope.launch {
-            val baseId = if (vincularBaseActiva) repository.getBaseActivaSync()?.id else null
+            val baseId = if (vincularBaseActiva) {
+                repository.getBaseActivaSync()?.id ?: repository.crearBase("Mi primera base")
+            } else null
+            val vendedor = repository.vendedorActivo.ifBlank { "PRINCIPAL" }
             repository.registrarAbono(
                 apartadoId = apartadoId,
                 monto = monto,
                 nota = nota,
                 baseId = baseId,
-                metodoPago = metodoPago.name
+                metodoPago = metodoPago.name,
+                vendedor = vendedor
             )
-            mostrarMensaje("Abono registrado ✓")
+            mostrarMensaje(if (baseId != null) "Abono registrado en caja ✓" else "Abono registrado ✓")
         }
     }
 
@@ -379,11 +416,14 @@ class ClienteDetalleViewModel(
     fun abrirAddApartadoSheet() { _showAddApartadoSheet.value = true }
     fun cerrarAddApartadoSheet() { _showAddApartadoSheet.value = false }
 
-    fun abrirEditApartadoSheet(apartado: ApartadoEntity) { _apartadoEditando.value = apartado }
+    fun abrirEditApartadoSheet(apartado: ApartadoConAbonos) { _apartadoEditando.value = apartado }
     fun cerrarEditApartadoSheet() { _apartadoEditando.value = null }
 
     fun abrirAbonarSheet(apartado: ApartadoConAbonos) { _apartadoParaAbonar.value = apartado }
     fun cerrarAbonarSheet() { _apartadoParaAbonar.value = null }
+
+    fun abrirEntregarSheet(apartado: ApartadoConAbonos) { _apartadoParaEntregar.value = apartado }
+    fun cerrarEntregarSheet() { _apartadoParaEntregar.value = null }
 
     private val _apartadoParaComprobante = MutableStateFlow<ApartadoConAbonos?>(null)
     val apartadoParaComprobante: StateFlow<ApartadoConAbonos?> = _apartadoParaComprobante.asStateFlow()

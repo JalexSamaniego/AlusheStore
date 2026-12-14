@@ -251,14 +251,18 @@ class InventarioRepository(
     // ── Transacciones de Apartado e Inventario ────────────────────────────────
 
     /**
-     * Vincula un producto del catálogo a un nuevo apartado, reservando 1 unidad de stock.
+     * Vincula un producto del catálogo local a un nuevo apartado, reservando 1 unidad de stock.
+     * Preferir [ClientesRepository.crearApartado], que soporta almacén compartido, base activa y método de pago.
      */
+    @Deprecated("Usa ClientesRepository.crearApartado para unificar stock local, remoto y cobro de anticipo")
     suspend fun crearApartadoConInventario(
         clienteId: Long,
         productoId: Long,
         anticipo: Double,
         vendedor: String = "PRINCIPAL",
-        notas: String = ""
+        notas: String = "",
+        descripcionPersonalizada: String? = null,
+        montoPersonalizado: Double? = null
     ): Long = withContext(Dispatchers.IO) {
         db.withTransaction {
             val producto = dao.getProductoByIdSync(productoId)
@@ -268,8 +272,8 @@ class InventarioRepository(
                 ApartadoEntity(
                     clienteId = clienteId,
                     productoId = productoId,
-                    descripcion = producto.nombre,
-                    monto = producto.precioVenta,
+                    descripcion = descripcionPersonalizada?.trim()?.ifBlank { null } ?: producto.nombre,
+                    monto = montoPersonalizado?.takeIf { it > 0.0 } ?: producto.precioVenta,
                     anticipo = anticipo,
                     estado = EstadoApartado.PENDIENTE,
                     vendedor = vendedor,
