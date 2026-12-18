@@ -1,8 +1,8 @@
 {
-  "versionCode": 11,
-  "versionName": "2.3.1",
-  "titulo": "Actualización v2.3.1 disponible",
-  "notas": "• Al marcar Entregado un apartado con saldo pendiente ahora pide método de pago y lo liquida en la base activa\n• Los anticipos al crear un apartado ya se pueden ingresar directo a la base activa con método de pago\n• Los abonos y anticipos entran a la base con el vendedor activo para sumar en metas y cortes\n• Al eliminar un abono también se descuenta de la base abierta actual\n• Reserva sincronizada (local y almacén compartido) y reactivación segura de stock",
+  "versionCode": 12,
+  "versionName": "2.4.0",
+  "titulo": "Actualización v2.4.0 disponible",
+  "notas": "• Apartados de varias piezas, armados como el carrito del POS, con descuento\n• Agrega o quita piezas de un apartado ya creado\n• Entrega parcial: el cliente se lleva algunas piezas y el resto sigue apartado\n• Los productos archivados en la web ya no aparecen para vender o apartar\n• Sonidos al cobrar (caja registradora), escanear, agregar y más; se apagan en el menú ⋮",
   "apkUrl": "https://github.com/JalexSamaniego/AlusheStore/releases/latest/download/AlusheStore.apk",
-  "sha256": "404829f272315cdd32683e2f6134185ee23a32ba62f75fa991d8c5b1bfbd841e"
+  "sha256": "54ef7c4f577adbcf2faf1018c270d1326505436a1d80358b9e2ded1253224e59"
 }
