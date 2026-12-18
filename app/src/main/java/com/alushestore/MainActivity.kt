@@ -30,6 +30,7 @@ class AlusheApp : Application() {
         AppUpdateManager.limpiarApksResiduales(this)
         AppUpdateManager.initNotificationChannel(this)
         com.alushestore.workers.AgendaRecordatorios.crearCanal(this)
+        com.alushestore.audio.Sonidos.iniciar(this)
 
         // Programar verificación periódica de actualizaciones cada 6 horas en segundo plano
         try {

@@ -206,6 +206,7 @@ class BackupRepository(
             clientes = clientes,
             apartados = apartados,
             abonos = abonos,
+            piezas = db.apartadoPiezaDao().todasSync(),
             totalClientes = clientes.size,
             totalApartados = apartados.size,
             saldoPendiente = apartados
@@ -245,6 +246,17 @@ class BackupRepository(
                 db.abonoDao().updateAbono(abono)
             } else {
                 db.abonoDao().insertAbono(abono)
+            }
+        }
+        // Piezas de apartados de varias piezas (respaldos v13 en adelante)
+        val existingPiezas = db.apartadoPiezaDao().todasSync().associateBy { it.id }
+        val apartadosAhora = db.apartadoDao().getAllApartadosSync().map { it.id }.toSet()
+        for (pieza in backup.piezas.orEmpty()) {
+            if (pieza.apartadoId !in apartadosAhora) continue // la llave foránea lo exige
+            if (existingPiezas.containsKey(pieza.id)) {
+                db.apartadoPiezaDao().actualizar(pieza)
+            } else {
+                db.apartadoPiezaDao().insertarUna(pieza)
             }
         }
         ejecutarWalCheckpoint()

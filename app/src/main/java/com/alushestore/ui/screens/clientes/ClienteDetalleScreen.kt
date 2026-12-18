@@ -33,6 +33,7 @@ import com.alushestore.data.local.entities.ClienteEntity
 import com.alushestore.data.local.entities.EstadoApartado
 import com.alushestore.data.local.entities.MetodoPago
 import com.alushestore.data.local.entities.TipoApartado
+import com.alushestore.data.repository.CartItem
 import com.alushestore.domain.ProductoUnificado
 import com.alushestore.ui.components.*
 import com.alushestore.ui.theme.*
@@ -198,7 +199,8 @@ fun ClienteDetalleScreen(
                                 onEdit = { viewModel.abrirEditApartadoSheet(item) },
                                 onDelete = { viewModel.eliminarApartado(item.apartado.id) },
                                 onEntregar = {
-                                    if (item.estaLiquidado) {
+                                    // Con varias piezas siempre se elige qué se lleva
+                                    if (item.estaLiquidado && !item.tienePiezas) {
                                         viewModel.confirmarEntrega(
                                             apartadoId = item.apartado.id,
                                             teniaSaldo = false,
@@ -245,7 +247,7 @@ private fun ClienteDetalleModals(
         ApartadoSheet(
             catalogo = catalogo,
             onDismiss = { viewModel.cerrarAddApartadoSheet() },
-            onSaveNuevo = { descripcion, monto, anticipo, notas, tipo, vincularBase, metodo, producto ->
+            onSaveNuevo = { descripcion, monto, anticipo, notas, tipo, vincularBase, metodo, piezas ->
                 viewModel.agregarApartado(
                     descripcion = descripcion,
                     monto = monto,
@@ -254,7 +256,7 @@ private fun ClienteDetalleModals(
                     tipo = tipo,
                     vincularBaseActiva = vincularBase,
                     metodoPago = metodo,
-                    producto = producto
+                    piezas = piezas
                 )
                 viewModel.cerrarAddApartadoSheet()
             }
@@ -262,9 +264,15 @@ private fun ClienteDetalleModals(
     }
 
     apartadoEditando?.let { itemEditando ->
+        val catalogo by viewModel.productosCatalogo.collectAsStateWithLifecycle()
         ApartadoSheet(
             apartadoInicial = itemEditando,
+            catalogo = catalogo,
             onDismiss = { viewModel.cerrarEditApartadoSheet() },
+            onSaveEdicionPiezas = { carrito, monto, notas ->
+                viewModel.editarPiezas(itemEditando.apartado.id, carrito, monto, notas)
+                viewModel.cerrarEditApartadoSheet()
+            },
             onSaveEdicion = { descripcion, monto, notas, tipo ->
                 viewModel.editarApartado(
                     itemEditando.apartado.copy(
@@ -296,7 +304,24 @@ private fun ClienteDetalleModals(
         )
     }
 
-    apartadoParaEntregar?.let { itemEntregar ->
+    apartadoParaEntregar?.takeIf { it.tienePiezas }?.let { itemEntregar ->
+        EntregarPiezasSheet(
+            item = itemEntregar,
+            onDismiss = { viewModel.cerrarEntregarSheet() },
+            onConfirmar = { seleccion, cobrar, vincularBase, metodo ->
+                viewModel.entregarPiezas(
+                    apartadoId = itemEntregar.apartado.id,
+                    seleccion = seleccion,
+                    cobrar = cobrar,
+                    vincularBaseActiva = vincularBase,
+                    metodoPago = metodo
+                )
+                viewModel.cerrarEntregarSheet()
+            }
+        )
+    }
+
+    apartadoParaEntregar?.takeIf { !it.tienePiezas }?.let { itemEntregar ->
         EntregarApartadoSheet(
             apartadoConAbonos = itemEntregar,
             onDismiss = { viewModel.cerrarEntregarSheet() },
@@ -344,7 +369,7 @@ private fun ApartadoCard(
     var abonoAEliminar by remember { mutableStateOf<AbonoEntity?>(null) }
     var expandedAbonos by remember { mutableStateOf(false) }
     val pendiente = apartado.estado == EstadoApartado.PENDIENTE
-    val tienePiezaReservada = apartado.productoId != null || apartado.productoRemotoId != null
+    val tienePiezaReservada = apartado.productoId != null || apartado.productoRemotoId != null || item.tienePiezas
 
     Box(
         modifier = Modifier
@@ -375,7 +400,9 @@ private fun ApartadoCard(
                     )
                     when (apartado.estado) {
                         EstadoApartado.PENDIENTE -> {
-                            if (item.estaLiquidado) {
+                            if (item.entregaParcial) {
+                                Pill("Parcial", Color(0xFFFAEEDA), Color(0xFF633806))
+                            } else if (item.estaLiquidado) {
                                 Pill("Liquidado", AlusheGreenSurface, AlusheGreenDark)
                             } else {
                                 Pill("Pendiente", AlusheGreenSurface, AlusheGreenDark)
@@ -393,13 +420,48 @@ private fun ApartadoCard(
                     )
                 }
 
-                Text(
-                    apartado.descripcion,
-                    fontFamily = Montserrat,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp,
-                    color = AlusheInk
-                )
+                if (item.tienePiezas) {
+                    // Varias piezas: cada una con su foto y lo que ya se llevó
+                    Text(
+                        "${item.piezas.sumOf { it.cantidad }} piezas",
+                        fontFamily = Montserrat,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                        color = AlusheInk
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        item.piezas.forEach { pieza ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                com.alushestore.ui.screens.agenda.FotoProducto(pieza.fotoUrl, pieza.nombre, 32.dp)
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    if (pieza.cantidad > 1) "${pieza.nombre} ×${pieza.cantidad}" else pieza.nombre,
+                                    fontFamily = DmSans, fontSize = 13.sp, color = AlusheInk,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                val (etiqueta, color) = when {
+                                    pieza.pendientes == 0 -> "✓ entregada" to AlusheGreenDark
+                                    pieza.entregadas > 0 -> "${pieza.entregadas} de ${pieza.cantidad}" to Color(0xFF854F0B)
+                                    apartado.estado == EstadoApartado.PENDIENTE -> "pendiente" to AlusheInkLight
+                                    else -> "" to AlusheInkLight
+                                }
+                                if (etiqueta.isNotEmpty()) {
+                                    Text(etiqueta, fontFamily = Montserrat, fontWeight = FontWeight.SemiBold,
+                                        fontSize = 11.sp, color = color)
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Text(
+                        apartado.descripcion,
+                        fontFamily = Montserrat,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                        color = AlusheInk
+                    )
+                }
 
                 if (apartado.notas.isNotBlank()) {
                     Text(
@@ -587,7 +649,7 @@ private fun ApartadoCard(
                     if (pendiente) {
                         TextButton(
                             onClick = {
-                                if (item.estaLiquidado) {
+                                if (item.estaLiquidado && !item.tienePiezas) {
                                     showEntregarLiquidadoDialog = true
                                 } else {
                                     onEntregar()
@@ -597,7 +659,10 @@ private fun ApartadoCard(
                         ) {
                             Icon(Icons.Default.CheckCircle, null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Entregado", fontFamily = Montserrat, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text(
+                                if (item.tienePiezas) "Entregar…" else "Entregado",
+                                fontFamily = Montserrat, fontWeight = FontWeight.Bold, fontSize = 13.sp
+                            )
                         }
                         TextButton(
                             onClick = { showCancelDialog = true },
@@ -662,7 +727,11 @@ private fun ApartadoCard(
 
     if (showCancelDialog) {
         val etiqueta = if (apartado.tipo == TipoApartado.PEDIDO) "pedido" else "apartado"
-        val detalleStock = if (tienePiezaReservada) " La pieza reservada volverá a estar disponible." else ""
+        val detalleStock = when {
+            item.tienePiezas -> " Las piezas que no se ha llevado volverán a estar disponibles."
+            tienePiezaReservada -> " La pieza reservada volverá a estar disponible."
+            else -> ""
+        }
         val detalleAbonos = if (abonos.any { it.baseId != null }) {
             "\n\nSi reembolsaste algún abono en efectivo, puedes quitarlo desde la lista de Abonos para descontarlo de la base abierta."
         } else ""
@@ -695,7 +764,8 @@ private fun ApartadoCard(
             " Los abonos registrados en la base abierta actual también se revertirán."
         } else ""
         val avisoStock = if (pendiente && tienePiezaReservada) {
-            " La pieza reservada volverá al stock disponible."
+            if (item.tienePiezas) " Las piezas que no se ha llevado volverán al stock disponible."
+            else " La pieza reservada volverá al stock disponible."
         } else ""
         AlertDialog(
             onDismissRequest = { showDeleteDialog = false },
@@ -805,6 +875,8 @@ private fun ApartadoSheet(
     catalogo: List<ProductoUnificado> = emptyList(),
     onDismiss: () -> Unit,
     onSaveEdicion: (descripcion: String, monto: Double, notas: String, tipo: TipoApartado) -> Unit = { _, _, _, _ -> },
+    /** Al editar un apartado con productos: cómo queda el carrito y el total */
+    onSaveEdicionPiezas: (carrito: List<CartItem>, monto: Double, notas: String) -> Unit = { _, _, _ -> },
     onSaveNuevo: ((
         descripcion: String,
         monto: Double,
@@ -813,19 +885,89 @@ private fun ApartadoSheet(
         tipo: TipoApartado,
         vincularBaseActiva: Boolean,
         metodoPago: MetodoPago,
-        producto: ProductoUnificado?
+        piezas: List<CartItem>
     ) -> Unit)? = null
 ) {
     val esEdicion = apartadoInicial != null
     val entidad = apartadoInicial?.apartado
     val abonadoActual = apartadoInicial?.totalAbonado ?: 0.0
-    val tienePiezaReservada = entidad?.productoId != null || entidad?.productoRemotoId != null
+    val tienePiezaReservada = entidad?.productoId != null || entidad?.productoRemotoId != null ||
+        apartadoInicial?.tienePiezas == true
 
     var tipo by remember { mutableStateOf(entidad?.tipo ?: TipoApartado.APARTADO) }
     var descripcion by remember { mutableStateOf(entidad?.descripcion ?: "") }
     var monto by remember { mutableStateOf(entidad?.monto?.toInputText() ?: "") }
-    var productoElegido by remember { mutableStateOf<ProductoUnificado?>(null) }
+    // Editar piezas: apartados pendientes con productos (de varias piezas o
+    // viejos de una sola, que al guardar pasan al formato de varias)
+    val legadoConProducto = entidad?.productoId != null || entidad?.productoRemotoId != null
+    val editaPiezas = esEdicion && entidad?.estado == EstadoApartado.PENDIENTE &&
+        entidad.tipo == TipoApartado.APARTADO &&
+        (apartadoInicial?.tienePiezas == true || legadoConProducto)
+
+    /** Las piezas con que abre la edición, como estaban guardadas */
+    val piezasIniciales = remember {
+        when {
+            !editaPiezas -> emptyList()
+            apartadoInicial?.tienePiezas == true -> apartadoInicial.piezas
+            else -> listOf(
+                com.alushestore.data.local.entities.ApartadoPiezaEntity(
+                    apartadoId = entidad!!.id,
+                    productoId = entidad.productoId,
+                    productoRemotoId = entidad.productoRemotoId,
+                    nombre = entidad.descripcion,
+                    cantidad = 1,
+                    precioUnitario = entidad.monto,
+                    costoUnitario = entidad.costoUnitario ?: 0.0
+                )
+            )
+        }
+    }
+    fun productoDe(p: com.alushestore.data.local.entities.ApartadoPiezaEntity) = ProductoUnificado(
+        idLocal = p.productoId,
+        idRemoto = p.productoRemotoId,
+        nombre = p.nombre,
+        costo = p.costoUnitario,
+        precio = p.precioUnitario,
+        origen = if (p.productoId != null) com.alushestore.domain.OrigenProducto.LOCAL else com.alushestore.domain.OrigenProducto.WEB,
+        urlImagen = p.fotoUrl
+    )
+    /** Ya reservadas para este apartado: se pueden volver a usar al editar */
+    val reservadas = remember { piezasIniciales.associate { productoDe(it).clave to it.pendientes } }
+    /** Lo que el cliente ya se llevó no se puede quitar */
+    val minimas = remember { piezasIniciales.associate { productoDe(it).clave to it.entregadas } }
+
+    // Carrito del apartado, igual que el del POS
+    var carrito by remember {
+        mutableStateOf(piezasIniciales.map { CartItem(productoDe(it), it.cantidad, it.precioUnitario) })
+    }
+    /** null = el total sigue a la suma de las piezas; texto = lo ajustó a mano */
+    var totalManual by remember { mutableStateOf<String?>(null) }
     var buscarProducto by remember { mutableStateOf("") }
+    val subtotalCarrito = carrito.sumOf { it.subtotal }
+    val piezasEnCarrito = carrito.sumOf { it.cantidad }
+    // Al editar se conserva el descuento que ya tenía
+    val descuentoInicial = remember {
+        if (editaPiezas) piezasIniciales.sumOf { it.subtotal } - (entidad?.monto ?: 0.0) else 0.0
+    }
+    val totalSugerido = (subtotalCarrito - descuentoInicial).coerceAtLeast(0.0)
+
+    /** Piezas libres en el catálogo ahora (lo de la lista puede venir de una copia) */
+    fun disponiblesDe(p: ProductoUnificado): Int =
+        (catalogo.firstOrNull { it.clave == p.clave }?.stockDisponible ?: p.stockDisponible).coerceAtLeast(0)
+    fun maximoDe(p: ProductoUnificado): Int = disponiblesDe(p) + (reservadas[p.clave] ?: 0)
+
+    fun cambiarCantidad(p: ProductoUnificado, delta: Int) {
+        val idx = carrito.indexOfFirst { it.producto.clave == p.clave }
+        val actual = if (idx >= 0) carrito[idx].cantidad else 0
+        val minimo = minimas[p.clave] ?: 0
+        val nueva = (actual + delta).coerceIn(minimo, maximoDe(p).coerceAtLeast(minimo))
+        if (delta > 0 && nueva > actual) com.alushestore.audio.Sonidos.reproducir(com.alushestore.audio.Sonido.AGREGAR)
+        carrito = when {
+            nueva == 0 -> carrito.filterNot { it.producto.clave == p.clave }
+            idx >= 0 -> carrito.toMutableList().also { it[idx] = it[idx].copy(cantidad = nueva) }
+            else -> carrito + CartItem(p, nueva)
+        }
+    }
     var anticipo by remember { mutableStateOf("") }
     var metodoPagoAnticipo by remember { mutableStateOf(MetodoPago.EFECTIVO) }
     var vincularBaseAnticipo by remember { mutableStateOf(true) }
@@ -902,7 +1044,8 @@ private fun ApartadoSheet(
                 ) {
                     Icon(Icons.Default.Inventory2, contentDescription = null, tint = AlusheGreenDark, modifier = Modifier.size(16.dp))
                     Text(
-                        "Apartado con pieza reservada del catálogo",
+                        if (apartadoInicial?.tienePiezas == true) "Apartado con piezas reservadas del catálogo"
+                        else "Apartado con pieza reservada del catálogo",
                         fontFamily = DmSans,
                         fontSize = 12.sp,
                         color = AlusheGreenDark
@@ -915,7 +1058,8 @@ private fun ApartadoSheet(
                             selected = tipo == opcion,
                             onClick = {
                                 tipo = opcion
-                                if (opcion == TipoApartado.PEDIDO) productoElegido = null
+                                // Un pedido es algo que aún no está en stock: no lleva piezas
+                                if (opcion == TipoApartado.PEDIDO) { carrito = emptyList(); totalManual = null }
                             },
                             label = {
                                 Text(
@@ -935,126 +1079,107 @@ private fun ApartadoSheet(
                 }
             }
 
-            // Elegir del catálogo reserva la pieza de verdad. Se deja opcional
-            // a propósito: un pedido suele ser de algo que todavía no se tiene,
-            // y ahí sólo hace falta escribirlo.
-            if (!esEdicion && tipo == TipoApartado.APARTADO && catalogo.isNotEmpty()) {
-                val elegido = productoElegido
-                if (elegido != null) {
-                    val etiquetaReserva = when {
-                        elegido.idLocal != null && elegido.idRemoto != null ->
-                            "Se reserva de tu inventario y del almacén compartido"
-                        elegido.esCompartido ->
-                            "Se reserva del almacén compartido"
-                        else ->
-                            "Se reserva de tu inventario"
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(ShapeCard)
-                            .background(AlusheGreenSurface)
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                elegido.nombre,
-                                fontFamily = Montserrat, fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp, color = AlusheInk,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                etiquetaReserva,
-                                fontFamily = DmSans, fontSize = 11.sp, color = AlusheGreenDark
-                            )
-                        }
-                        TextButton(onClick = { productoElegido = null }) {
-                            Text("Quitar", fontFamily = Montserrat, fontSize = 12.sp, color = AlusheInkMid)
-                        }
-                    }
-                } else {
-                    OutlinedTextField(
-                        value = buscarProducto,
-                        onValueChange = { buscarProducto = it },
-                        label = { Text("Buscar en el catálogo (opcional)", fontFamily = Montserrat,
-                            fontWeight = FontWeight.SemiBold, fontSize = 12.sp) },
-                        placeholder = { Text("Nombre o SKU para reservar la pieza", fontFamily = DmSans) },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        shape = ShapeCard,
-                        colors = fieldColors
-                    )
+            // Apartado nuevo: se arma como el carrito del POS. Elegir del
+            // catálogo reserva las piezas de verdad; si no se elige nada, se
+            // puede seguir escribiendo a mano como antes.
+            if ((!esEdicion || editaPiezas) && tipo == TipoApartado.APARTADO && (catalogo.isNotEmpty() || carrito.isNotEmpty())) {
+                OutlinedTextField(
+                    value = buscarProducto,
+                    onValueChange = { buscarProducto = it },
+                    label = { Text("Buscar producto", fontFamily = Montserrat,
+                        fontWeight = FontWeight.SemiBold, fontSize = 12.sp) },
+                    placeholder = { Text("Nombre o SKU", fontFamily = DmSans) },
+                    leadingIcon = { Icon(Icons.Default.Search, null, tint = AlusheInkLight) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    shape = ShapeCard,
+                    colors = fieldColors
+                )
 
-                    val qNorm = ProductoUnificado.normalizar(buscarProducto)
-                    val qRaw = buscarProducto.trim().lowercase()
-                    if (qRaw.length >= 2) {
-                        val encontrados = catalogo.filter { p ->
-                            (qNorm.isNotBlank() && ProductoUnificado.normalizar(p.nombre).contains(qNorm)) ||
-                                p.nombre.lowercase().contains(qRaw) ||
-                                (p.sku?.lowercase()?.contains(qRaw) == true)
-                        }.take(6)
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            encontrados.forEach { p ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(ShapeCard)
-                                        .background(AlusheWhite)
-                                        .clickable {
-                                            productoElegido = p
-                                            descripcion = p.nombre
-                                            monto = p.precio.toInputText()
-                                            buscarProducto = ""
-                                            errorDescripcion = false
-                                            errorMontoMensaje = null
-                                        }
-                                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        p.nombre,
-                                        fontFamily = Montserrat, fontWeight = FontWeight.SemiBold,
-                                        fontSize = 12.sp, color = AlusheInk,
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        "${p.precio.toMXN()} · ${p.stockDisponible}",
-                                        fontFamily = DmSans, fontSize = 11.sp, color = AlusheGreenDark,
-                                        softWrap = false
-                                    )
-                                }
-                            }
-                            if (encontrados.isEmpty()) {
-                                Text(
-                                    "Nada con ese nombre o SKU. Puedes escribirlo a mano abajo.",
-                                    fontFamily = DmSans, fontSize = 11.sp, color = AlusheInkLight
-                                )
-                            }
+                val qNorm = ProductoUnificado.normalizar(buscarProducto)
+                val qRaw = buscarProducto.trim().lowercase()
+                if (qRaw.length >= 2) {
+                    val encontrados = catalogo.filter { p ->
+                        (qNorm.isNotBlank() && ProductoUnificado.normalizar(p.nombre).contains(qNorm)) ||
+                            p.nombre.lowercase().contains(qRaw) ||
+                            (p.sku?.lowercase()?.contains(qRaw) == true)
+                    }.sortedByDescending { it.stockDisponible > 0 }.take(8)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        encontrados.forEach { p ->
+                            FilaPiezaCarrito(
+                                producto = p,
+                                cantidad = carrito.find { it.producto.clave == p.clave }?.cantidad ?: 0,
+                                disponibles = disponiblesDe(p),
+                                maximo = maximoDe(p),
+                                minimo = minimas[p.clave] ?: 0,
+                                onMas = { cambiarCantidad(p, +1) },
+                                onMenos = { cambiarCantidad(p, -1) }
+                            )
+                        }
+                        if (encontrados.isEmpty()) {
+                            Text(
+                                "Nada con ese nombre o SKU. Puedes escribirlo a mano abajo.",
+                                fontFamily = DmSans, fontSize = 11.sp, color = AlusheInkLight
+                            )
+                        }
+                    }
+                }
+
+                // Lo que ya va en el apartado (al buscar ya se ve arriba, no se repite)
+                if (carrito.isNotEmpty() && buscarProducto.trim().length < 2) {
+                    Text(
+                        "EN EL APARTADO",
+                        fontFamily = Montserrat, fontWeight = FontWeight.ExtraBold,
+                        fontSize = 10.sp, letterSpacing = 1.sp, color = AlusheInkLight
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        carrito.forEach { item ->
+                            FilaPiezaCarrito(
+                                producto = item.producto,
+                                cantidad = item.cantidad,
+                                disponibles = disponiblesDe(item.producto),
+                                maximo = maximoDe(item.producto),
+                                minimo = minimas[item.producto.clave] ?: 0,
+                                onMas = { cambiarCantidad(item.producto, +1) },
+                                onMenos = { cambiarCantidad(item.producto, -1) }
+                            )
                         }
                     }
                 }
             }
 
-            OutlinedTextField(
-                value = descripcion,
-                onValueChange = { descripcion = it; errorDescripcion = false },
-                label = { Text("Qué aparta / pidió *", fontFamily = Montserrat,
-                    fontWeight = FontWeight.SemiBold, fontSize = 12.sp) },
-                placeholder = { Text("Ej: Bolsa negra, 2 blusas talla M", fontFamily = DmSans) },
-                modifier = Modifier.fillMaxWidth(),
-                isError = errorDescripcion,
-                supportingText = if (errorDescripcion) {
-                    { Text("Escribe qué es", fontFamily = DmSans) }
-                } else null,
-                shape = ShapeCard,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                colors = fieldColors
-            )
+            // Con piezas en el carrito la descripción se arma sola
+            if ((esEdicion && !editaPiezas) || (!esEdicion && carrito.isEmpty())) {
+                OutlinedTextField(
+                    value = descripcion,
+                    onValueChange = { descripcion = it; errorDescripcion = false },
+                    label = { Text("Qué aparta / pidió *", fontFamily = Montserrat,
+                        fontWeight = FontWeight.SemiBold, fontSize = 12.sp) },
+                    placeholder = { Text("Ej: Bolsa negra, 2 blusas talla M", fontFamily = DmSans) },
+                    modifier = Modifier.fillMaxWidth(),
+                    isError = errorDescripcion,
+                    supportingText = if (errorDescripcion) {
+                        { Text("Escribe qué es", fontFamily = DmSans) }
+                    } else null,
+                    shape = ShapeCard,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    colors = fieldColors
+                )
+            }
 
-            if (esEdicion) {
+            if (editaPiezas) {
+                ResumenCarritoApartado(
+                    piezas = piezasEnCarrito,
+                    subtotal = subtotalCarrito,
+                    total = totalManual ?: totalSugerido.toInputText(),
+                    onTotal = { totalManual = it; errorMontoMensaje = null },
+                    anticipo = "",
+                    onAnticipo = {},
+                    errorTotal = errorMontoMensaje,
+                    errorAnticipo = false,
+                    abonado = abonadoActual
+                )
+            } else if (esEdicion) {
                 OutlinedTextField(
                     value = monto,
                     onValueChange = { monto = it; errorMontoMensaje = null },
@@ -1107,6 +1232,35 @@ private fun ApartadoSheet(
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 14.sp,
                             color = AlusheGreenDark
+                        )
+                    }
+                }
+            } else if (carrito.isNotEmpty()) {
+                ResumenCarritoApartado(
+                    piezas = piezasEnCarrito,
+                    subtotal = subtotalCarrito,
+                    total = totalManual ?: subtotalCarrito.toInputText(),
+                    onTotal = { totalManual = it; errorMontoMensaje = null; errorAnticipo = false },
+                    anticipo = anticipo,
+                    onAnticipo = { anticipo = it; errorAnticipo = false },
+                    errorTotal = errorMontoMensaje,
+                    errorAnticipo = errorAnticipo
+                )
+                AnimatedVisibility(
+                    visible = anticipoPositivo,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        MetodoPagoSelector(
+                            seleccionado = metodoPagoAnticipo,
+                            onSeleccionar = { metodoPagoAnticipo = it }
+                        )
+                        SwitchBaseActivaCard(
+                            titulo = "Ingresar anticipo en base activa",
+                            subtitulo = "Suma el anticipo como venta en la base abierta actual",
+                            checked = vincularBaseAnticipo,
+                            onCheckedChange = { vincularBaseAnticipo = it }
                         )
                     }
                 }
@@ -1191,18 +1345,30 @@ private fun ApartadoSheet(
                     variante = ButtonVariante.OUTLINE
                 )
                 AlusheButton(
-                    text = if (esEdicion) "Guardar" else "Agregar",
+                    text = when {
+                        esEdicion -> "Guardar"
+                        carrito.isNotEmpty() -> "Apartar"
+                        else -> "Agregar"
+                    },
                     onClick = {
-                        val montoD = monto.toMontoOrNull()
-                        errorDescripcion = descripcion.isBlank()
+                        val conPiezas = (!esEdicion && carrito.isNotEmpty()) || editaPiezas
+                        val montoD = when {
+                            editaPiezas -> totalManual?.toMontoOrNull() ?: totalSugerido
+                            conPiezas -> totalManual?.toMontoOrNull() ?: subtotalCarrito
+                            else -> monto.toMontoOrNull()
+                        }
+                        errorDescripcion = !conPiezas && descripcion.isBlank()
                         errorMontoMensaje = when {
+                            editaPiezas && carrito.isEmpty() -> "Debe quedar al menos una pieza (o elimina el apartado)"
                             montoD == null || montoD <= 0.0 -> "Monto inválido"
                             esEdicion && montoD + 0.001 < abonadoActual ->
                                 "Menor a lo abonado (${abonadoActual.toMXN()})"
                             else -> null
                         }
 
-                        if (esEdicion) {
+                        if (editaPiezas) {
+                            if (errorMontoMensaje == null) onSaveEdicionPiezas(carrito, montoD!!, notas.trim())
+                        } else if (esEdicion) {
                             if (!errorDescripcion && errorMontoMensaje == null) {
                                 onSaveEdicion(descripcion.trim(), montoD!!, notas.trim(), tipo)
                             }
@@ -1219,7 +1385,7 @@ private fun ApartadoSheet(
                                     tipo,
                                     vincularBaseAnticipo,
                                     metodoPagoAnticipo,
-                                    productoElegido
+                                    if (conPiezas) carrito else emptyList()
                                 )
                             }
                         }
@@ -1229,6 +1395,186 @@ private fun ApartadoSheet(
                 )
             }
         }
+    }
+}
+
+// ── Carrito del apartado ──────────────────────────────────────────────────────
+
+/** Una pieza con su foto, precio, disponibles y el − n + del POS */
+@Composable
+private fun FilaPiezaCarrito(
+    producto: ProductoUnificado,
+    cantidad: Int,
+    /** Libres ahora en el catálogo */
+    disponibles: Int = producto.stockDisponible,
+    /** Tope: libres más las que ya tenía reservadas este apartado */
+    maximo: Int = producto.stockDisponible,
+    /** Las que el cliente ya se llevó: no se pueden quitar */
+    minimo: Int = 0,
+    onMas: () -> Unit,
+    onMenos: () -> Unit
+) {
+    val sinStock = maximo <= 0
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(ShapeCard)
+            .background(if (cantidad > 0) AlusheGreenSurface else AlusheWhite)
+            .border(if (cantidad > 0) 1.5.dp else 1.dp, if (cantidad > 0) AlusheGreen else AlusheBorder, ShapeCard)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        com.alushestore.ui.screens.agenda.FotoProducto(producto.urlImagen, producto.nombre, 40.dp)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                producto.nombre,
+                fontFamily = Montserrat, fontWeight = FontWeight.Bold, fontSize = 13.sp,
+                color = AlusheInk, maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                "${producto.precio.toMXN()} · $disponibles disp" + if (minimo > 0) " · $minimo entregada(s)" else "",
+                fontFamily = DmSans, fontSize = 11.sp,
+                color = if (sinStock) AlusheRed else AlusheInkMid
+            )
+        }
+        if (cantidad == 0) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(ShapePill)
+                    .background(if (sinStock) AlusheBorder else AlusheGreen)
+                    .then(if (sinStock) Modifier else Modifier.bounceClickable { onMas() }),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Default.Add, "Agregar", tint = if (sinStock) AlusheInkLight else AlusheInk, modifier = Modifier.size(18.dp))
+            }
+        } else {
+            Row(
+                modifier = Modifier.clip(ShapePill).background(AlusheWhite).border(1.dp, AlusheBorder, ShapePill),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onMenos, enabled = cantidad > minimo, modifier = Modifier.size(34.dp)) {
+                    Icon(Icons.Default.Remove, "Quitar una", tint = if (cantidad > minimo) AlusheGreenDark else AlusheInkLight, modifier = Modifier.size(16.dp))
+                }
+                Text("$cantidad", fontFamily = Montserrat, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = AlusheInk)
+                IconButton(
+                    onClick = onMas,
+                    enabled = cantidad < maximo,
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Icon(
+                        Icons.Default.Add, "Agregar una",
+                        tint = if (cantidad < maximo) AlusheGreenDark else AlusheInkLight,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** La barra oscura del POS: piezas, total (editable para descuento) y anticipo */
+@Composable
+private fun ResumenCarritoApartado(
+    piezas: Int,
+    subtotal: Double,
+    total: String,
+    onTotal: (String) -> Unit,
+    anticipo: String,
+    onAnticipo: (String) -> Unit,
+    errorTotal: String?,
+    errorAnticipo: Boolean,
+    /** Al editar: lo ya abonado, en lugar del campo de anticipo */
+    abonado: Double? = null
+) {
+    val totalD = total.toMontoOrNull()
+    val descuento = totalD?.let { subtotal - it }?.takeIf { it > 0.009 }
+    val coloresOscuros = OutlinedTextFieldDefaults.colors(
+        focusedTextColor = AlusheCream,
+        unfocusedTextColor = AlusheCream,
+        focusedContainerColor = AlusheInk,
+        unfocusedContainerColor = AlusheInk,
+        focusedBorderColor = AlusheGreen,
+        unfocusedBorderColor = AlusheCream.copy(alpha = 0.3f),
+        focusedLabelColor = AlusheGreen,
+        unfocusedLabelColor = AlusheCream.copy(alpha = 0.7f),
+        cursorColor = AlusheGreen,
+        focusedPrefixColor = AlusheCream,
+        unfocusedPrefixColor = AlusheCream
+    )
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(ShapeCardLg)
+            .background(AlusheInk)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                if (piezas == 1) "1 pieza" else "$piezas piezas",
+                fontFamily = Montserrat, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = AlusheCream,
+                modifier = Modifier.weight(1f)
+            )
+            if (descuento != null) {
+                Text(
+                    subtotal.toMXN(),
+                    fontFamily = DmSans, fontSize = 12.sp, color = AlusheCream.copy(alpha = 0.5f),
+                    textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "−${descuento.toMXN()}",
+                    fontFamily = Montserrat, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = AlusheGreen
+                )
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedTextField(
+                value = total,
+                onValueChange = onTotal,
+                label = { Text("Total", fontFamily = Montserrat, fontWeight = FontWeight.SemiBold, fontSize = 12.sp) },
+                prefix = { Text("$ ", fontFamily = DmSans) },
+                isError = errorTotal != null,
+                supportingText = errorTotal?.let { { Text(it, fontFamily = DmSans) } },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                shape = ShapeCard,
+                colors = coloresOscuros,
+                modifier = Modifier.weight(1f)
+            )
+            if (abonado != null) {
+                // Editando: los pagos se manejan desde Abonos; aquí sólo se ven
+                Column(Modifier.weight(1f).padding(top = 6.dp)) {
+                    Text("ABONADO", fontFamily = Montserrat, fontWeight = FontWeight.ExtraBold,
+                        fontSize = 9.sp, letterSpacing = 0.8.sp, color = AlusheCream.copy(alpha = 0.6f))
+                    Text(abonado.toMXN(), fontFamily = Montserrat, fontWeight = FontWeight.ExtraBold,
+                        fontSize = 15.sp, color = AlusheGreen)
+                    val saldo = ((totalD ?: 0.0) - abonado).coerceAtLeast(0.0)
+                    Text("Saldo ${saldo.toMXN()}", fontFamily = DmSans, fontSize = 11.sp, color = AlusheCream.copy(alpha = 0.8f))
+                }
+            } else {
+                OutlinedTextField(
+                    value = anticipo,
+                    onValueChange = onAnticipo,
+                    label = { Text("Anticipo", fontFamily = Montserrat, fontWeight = FontWeight.SemiBold, fontSize = 12.sp) },
+                    prefix = { Text("$ ", fontFamily = DmSans) },
+                    isError = errorAnticipo,
+                    supportingText = if (errorAnticipo) { { Text("No puede pasar del total", fontFamily = DmSans) } } else null,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    shape = ShapeCard,
+                    colors = coloresOscuros,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+        Text(
+            if (abonado != null) "Lo que agregues se reserva y lo que quites vuelve al stock. El total conserva el descuento que tenía; puedes cambiarlo."
+            else "Puedes cambiar el total para hacer descuento. El saldo es ese total menos lo que abone.",
+            fontFamily = DmSans, fontSize = 11.sp, color = AlusheCream.copy(alpha = 0.6f)
+        )
     }
 }
 
@@ -1587,6 +1933,179 @@ private fun EntregarApartadoSheet(
                 AlusheButton(
                     text = if (liquidarSaldo) "Cobrar y entregar" else "Solo entregar",
                     onClick = { onConfirmar(liquidarSaldo, vincularBase, metodoPago) },
+                    modifier = Modifier.weight(1f),
+                    variante = ButtonVariante.VERDE
+                )
+            }
+        }
+    }
+}
+
+// ── EntregarPiezasSheet (entrega total o parcial de varias piezas) ────────────
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EntregarPiezasSheet(
+    item: ApartadoConAbonos,
+    onDismiss: () -> Unit,
+    onConfirmar: (seleccion: Map<Long, Int>, cobrar: Double, vincularBaseActiva: Boolean, metodoPago: MetodoPago) -> Unit
+) {
+    val pendientes = item.piezas.filter { it.pendientes > 0 }
+    // De entrada se lleva todo lo que falta
+    val seleccion = remember { mutableStateMapOf<Long, Int>().apply { pendientes.forEach { put(it.id, it.pendientes) } } }
+    val saldo = item.saldoRestante
+    val unidades = seleccion.values.sum()
+    val totalPendiente = pendientes.sumOf { it.pendientes }
+    val seLlevaTodo = unidades == totalPendiente
+
+    /** null = sigue la sugerencia (el saldo si se lleva todo, nada si es parcial) */
+    var cobrarManual by remember { mutableStateOf<String?>(null) }
+    val sugerido = if (seLlevaTodo && saldo > 0.001) saldo.toInputText() else ""
+    val cobrarTxt = cobrarManual ?: sugerido
+    val cobrarD = if (cobrarTxt.isBlank()) 0.0 else cobrarTxt.toMontoOrNull()
+    val errorCobro = cobrarD == null || cobrarD < 0.0 || cobrarD > saldo + 0.001
+    var metodoPago by remember { mutableStateOf(MetodoPago.EFECTIVO) }
+    var vincularBase by remember { mutableStateOf(true) }
+
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        unfocusedContainerColor = AlusheWhite,
+        focusedContainerColor = AlusheWhite,
+        focusedBorderColor = AlusheGreen,
+        focusedLabelColor = AlusheGreen,
+        cursorColor = AlusheGreen
+    )
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = AlusheCream,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 22.dp)
+                .padding(bottom = 36.dp)
+                .imePadding()
+                .navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text("Entregar piezas", fontFamily = PlayfairDisplay, fontWeight = FontWeight.Bold, fontSize = 22.sp, color = AlusheInk)
+            Text(
+                "¿QUÉ SE LLEVA HOY?",
+                fontFamily = Montserrat, fontWeight = FontWeight.ExtraBold,
+                fontSize = 10.sp, letterSpacing = 1.sp, color = AlusheInkLight
+            )
+
+            pendientes.forEach { pieza ->
+                val n = seleccion[pieza.id] ?: 0
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(ShapeCard)
+                        .background(if (n > 0) AlusheGreenSurface else AlusheWhite)
+                        .border(1.dp, if (n > 0) AlusheGreen else AlusheBorder, ShapeCard)
+                        .clickable { seleccion[pieza.id] = if (n > 0) 0 else pieza.pendientes }
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Checkbox(
+                        checked = n > 0,
+                        onCheckedChange = { seleccion[pieza.id] = if (it) pieza.pendientes else 0 },
+                        colors = CheckboxDefaults.colors(checkedColor = AlusheGreen)
+                    )
+                    com.alushestore.ui.screens.agenda.FotoProducto(pieza.fotoUrl, pieza.nombre, 36.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(pieza.nombre, fontFamily = Montserrat, fontWeight = FontWeight.Bold, fontSize = 13.sp,
+                            color = AlusheInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            if (pieza.entregadas > 0) "Faltan ${pieza.pendientes} de ${pieza.cantidad}" else "${pieza.cantidad} apartada(s)",
+                            fontFamily = DmSans, fontSize = 11.sp, color = AlusheInkMid
+                        )
+                    }
+                    // Si quedan varias, elige cuántas se lleva
+                    if (pieza.pendientes > 1 && n > 0) {
+                        Row(
+                            modifier = Modifier.clip(ShapePill).background(AlusheWhite).border(1.dp, AlusheBorder, ShapePill),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(onClick = { seleccion[pieza.id] = (n - 1).coerceAtLeast(0) }, modifier = Modifier.size(32.dp)) {
+                                Icon(Icons.Default.Remove, "Una menos", tint = AlusheGreenDark, modifier = Modifier.size(15.dp))
+                            }
+                            Text("$n", fontFamily = Montserrat, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
+                            IconButton(
+                                onClick = { seleccion[pieza.id] = (n + 1).coerceAtMost(pieza.pendientes) },
+                                enabled = n < pieza.pendientes,
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(Icons.Default.Add, "Una más",
+                                    tint = if (n < pieza.pendientes) AlusheGreenDark else AlusheInkLight,
+                                    modifier = Modifier.size(15.dp))
+                            }
+                        }
+                    }
+                }
+            }
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = AlusheWhite),
+                shape = ShapeCardLg,
+                border = androidx.compose.foundation.BorderStroke(1.dp, AlusheBorder)
+            ) {
+                Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Monto("Total", item.apartado.monto.toMXN(), AlusheInk)
+                    Monto("Abonado", item.totalAbonado.toMXN(), AlusheInkMid)
+                    Monto("Saldo", saldo.toMXN(), if (saldo > 0.001) AlusheRed else AlusheGreenDark)
+                }
+            }
+
+            if (saldo > 0.001) {
+                OutlinedTextField(
+                    value = cobrarTxt,
+                    onValueChange = { cobrarManual = it },
+                    label = { Text("Cobrar ahora (opcional)", fontFamily = Montserrat, fontWeight = FontWeight.SemiBold, fontSize = 12.sp) },
+                    prefix = { Text("$ ", fontFamily = DmSans) },
+                    placeholder = { Text("0", fontFamily = DmSans) },
+                    isError = errorCobro,
+                    supportingText = if (errorCobro) { { Text("No puede pasar del saldo (${saldo.toMXN()})", fontFamily = DmSans) } } else null,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    shape = ShapeCard,
+                    colors = fieldColors,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                AnimatedVisibility(visible = (cobrarD ?: 0.0) > 0.0) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        MetodoPagoSelector(seleccionado = metodoPago, onSeleccionar = { metodoPago = it })
+                        SwitchBaseActivaCard(
+                            titulo = "Ingresar en base de caja activa",
+                            subtitulo = "Suma el cobro como venta en la base abierta actual",
+                            checked = vincularBase,
+                            onCheckedChange = { vincularBase = it }
+                        )
+                    }
+                }
+                if (seLlevaTodo && !errorCobro && (cobrarD ?: 0.0) < saldo - 0.001) {
+                    Text(
+                        "Se entregará todo y quedarán ${(saldo - (cobrarD ?: 0.0)).toMXN()} sin cobrar.",
+                        fontFamily = DmSans, fontSize = 12.sp, color = AlusheRed
+                    )
+                }
+            }
+
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                AlusheButton(text = "Volver", onClick = onDismiss, modifier = Modifier.weight(1f), variante = ButtonVariante.OUTLINE)
+                AlusheButton(
+                    text = "Entregar $unidades de $totalPendiente",
+                    onClick = {
+                        if (unidades > 0 && !errorCobro) {
+                            onConfirmar(seleccion.toMap(), cobrarD ?: 0.0, vincularBase, metodoPago)
+                        }
+                    },
+                    enabled = unidades > 0 && !errorCobro,
                     modifier = Modifier.weight(1f),
                     variante = ButtonVariante.VERDE
                 )

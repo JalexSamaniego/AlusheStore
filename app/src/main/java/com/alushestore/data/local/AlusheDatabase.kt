@@ -366,8 +366,35 @@ val MIGRATION_11_12 = object : Migration(11, 12) {
     }
 }
 
+/**
+ * Apartados de varias piezas. Sólo crea una tabla nueva: los apartados de una
+ * pieza que ya existen no se convierten ni se tocan, y no cambian productos,
+ * costos, stock ni ventas.
+ */
+val MIGRATION_12_13 = object : Migration(12, 13) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("""
+            CREATE TABLE IF NOT EXISTS `apartado_piezas` (
+                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                `apartadoId` INTEGER NOT NULL,
+                `productoId` INTEGER,
+                `productoRemotoId` INTEGER,
+                `nombre` TEXT NOT NULL,
+                `cantidad` INTEGER NOT NULL,
+                `precioUnitario` REAL NOT NULL,
+                `costoUnitario` REAL NOT NULL,
+                `entregadas` INTEGER NOT NULL,
+                `fotoUrl` TEXT,
+                FOREIGN KEY(`apartadoId`) REFERENCES `apartados`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+            )
+        """.trimIndent())
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_apartado_piezas_apartadoId` ON `apartado_piezas` (`apartadoId`)")
+    }
+}
+
 @Database(
     entities = [
+        com.alushestore.data.local.entities.ApartadoPiezaEntity::class,
         com.alushestore.data.local.entities.EntregaEntity::class,
         BaseEntity::class,
         VentaEntity::class,
@@ -383,7 +410,7 @@ val MIGRATION_11_12 = object : Migration(11, 12) {
         CorteVendedorEntity::class,
         MovimientoPendienteEntity::class
     ],
-    version = 12,
+    version = 13,
     exportSchema = false
 )
 abstract class AlusheDatabase : RoomDatabase() {
@@ -399,6 +426,7 @@ abstract class AlusheDatabase : RoomDatabase() {
     abstract fun corteDao(): CorteDao
     abstract fun movimientoPendienteDao(): MovimientoPendienteDao
     abstract fun entregaDao(): com.alushestore.data.local.dao.EntregaDao
+    abstract fun apartadoPiezaDao(): com.alushestore.data.local.dao.ApartadoPiezaDao
 
     /**
      * Vuelca transacciones de SQLite WAL (Write-Ahead Logging) al archivo principal.
@@ -425,7 +453,7 @@ abstract class AlusheDatabase : RoomDatabase() {
                 .addMigrations(
                     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4,
                     MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
-                    MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12
+                    MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13
                 )
                 // SIN fallbackToDestructiveMigration, a propósito.
                 //

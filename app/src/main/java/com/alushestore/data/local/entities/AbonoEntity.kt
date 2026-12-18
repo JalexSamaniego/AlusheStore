@@ -35,8 +35,21 @@ data class ApartadoConAbonos(
         parentColumn = "id",
         entityColumn = "apartadoId"
     )
-    val abonos: List<AbonoEntity> = emptyList()
+    val abonos: List<AbonoEntity> = emptyList(),
+    /** Piezas de un apartado de varias piezas; vacío en los de una sola */
+    @Relation(
+        parentColumn = "id",
+        entityColumn = "apartadoId"
+    )
+    val piezas: List<ApartadoPiezaEntity> = emptyList()
 ) {
+    /** Apartado armado con el carrito (varias piezas) */
+    val tienePiezas: Boolean get() = piezas.isNotEmpty()
+
+    /** Ya se llevó alguna pieza pero no todas */
+    val entregaParcial: Boolean
+        get() = piezas.any { it.entregadas > 0 } && piezas.any { it.pendientes > 0 }
+
     /** Suma total de todos los abonos registrados (con respaldo al anticipo legado si no hubiera filas) */
     val totalAbonado: Double get() = if (abonos.isNotEmpty()) abonos.sumOf { it.monto } else apartado.anticipo
 

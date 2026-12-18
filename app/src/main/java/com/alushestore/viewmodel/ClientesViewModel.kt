@@ -1,5 +1,7 @@
 package com.alushestore.viewmodel
 
+import com.alushestore.audio.Sonido
+import com.alushestore.audio.Sonidos
 import android.content.Context
 import android.content.Intent
 import androidx.lifecycle.ViewModel
@@ -81,6 +83,7 @@ class ClientesViewModel(private val repository: AlusheRepository) : ViewModel() 
         if (nombre.isBlank()) return
         viewModelScope.launch {
             repository.agregarCliente(nombre, telefono, notas)
+            Sonidos.reproducir(Sonido.LISTO)
             mostrarMensaje("Cliente agregado ✓")
         }
     }
@@ -95,6 +98,7 @@ class ClientesViewModel(private val repository: AlusheRepository) : ViewModel() 
     fun eliminarCliente(cliente: ClienteEntity) {
         viewModelScope.launch {
             repository.eliminarCliente(cliente)
+            Sonidos.reproducir(Sonido.QUITAR)
             mostrarMensaje("Cliente eliminado")
         }
     }
@@ -185,7 +189,8 @@ class ClienteDetalleViewModel(
         _catalogoWeb,
         repository.cola.comprometidoPorProducto()
     ) { locales, remotos, comprometido ->
-        ProductoUnificado.fusionar(locales.filter { it.activo }, remotos)
+        // Lo archivado en la web no se ofrece; fusionar sigue recibiendo todo
+        ProductoUnificado.paraElegir(ProductoUnificado.fusionar(locales.filter { it.activo }, remotos))
             .map { p ->
                 val pend = p.idRemoto?.let { comprometido[it] } ?: 0
                 if (pend > 0) p.copy(stockDisponible = (p.stockDisponible - pend).coerceAtLeast(0)) else p
@@ -228,9 +233,11 @@ class ClienteDetalleViewModel(
         tipo: TipoApartado,
         vincularBaseActiva: Boolean = true,
         metodoPago: MetodoPago = MetodoPago.EFECTIVO,
-        producto: ProductoUnificado? = null
+        producto: ProductoUnificado? = null,
+        /** Piezas del carrito: si trae, es un apartado de varias piezas */
+        piezas: List<com.alushestore.data.repository.CartItem> = emptyList()
     ) {
-        if (descripcion.isBlank()) return
+        if (descripcion.isBlank() && piezas.isEmpty()) return
         viewModelScope.launch {
             try {
                 val baseId = if (anticipo > 0.0 && vincularBaseActiva) {
@@ -238,6 +245,29 @@ class ClienteDetalleViewModel(
                 } else null
 
                 val vendedor = repository.vendedorActivo.ifBlank { "PRINCIPAL" }
+
+                if (piezas.isNotEmpty()) {
+                    val r = repository.clientes.crearApartadoConPiezas(
+                        clienteId = clienteId,
+                        piezas = piezas,
+                        monto = monto,
+                        anticipo = anticipo,
+                        notas = notas,
+                        baseId = baseId,
+                        vendedor = vendedor,
+                        metodoPago = if (anticipo > 0.0) metodoPago.name else null
+                    )
+                    if (r.almacen != null) cargarCatalogoWeb()
+                    val n = piezas.sumOf { it.cantidad }
+                    Sonidos.reproducir(Sonido.LISTO)
+                    mostrarMensaje(
+                        if (r.almacen is ResultadoMovimiento.Encolado)
+                            "Apartado de $n piezas creado — el almacén se ajusta al volver el internet"
+                        else "Apartado de $n piezas creado y reservado ✓"
+                    )
+                    return@launch
+                }
+
                 val r = repository.clientes.crearApartado(
                     clienteId = clienteId,
                     descripcion = descripcion,
@@ -268,8 +298,10 @@ class ClienteDetalleViewModel(
                         if (anticipo > 0.0 && baseId != null) "Apartado y anticipo registrados ✓" else "Apartado agregado ✓"
                 }
 
+                Sonidos.reproducir(Sonido.LISTO)
                 mostrarMensaje(mensaje)
             } catch (e: Exception) {
+                Sonidos.reproducir(Sonido.ERROR)
                 mostrarMensaje("No se creó el apartado: ${e.message}")
             }
         }
@@ -292,6 +324,7 @@ class ClienteDetalleViewModel(
         viewModelScope.launch {
             val r = repository.clientes.eliminarApartado(apartadoId)
             if (r != null) cargarCatalogoWeb()
+            Sonidos.reproducir(Sonido.QUITAR)
             mostrarMensaje(
                 when (r) {
                     is ResultadoMovimiento.Encolado ->
@@ -325,8 +358,10 @@ class ClienteDetalleViewModel(
                     metodoPago = if (liquidarSaldo) metodoPago.name else null,
                     vendedor = vendedor
                 )) {
-                    is ResultadoMovimiento.Rechazado ->
+                    is ResultadoMovimiento.Rechazado -> {
+                        Sonidos.reproducir(Sonido.ERROR)
                         mostrarMensaje("No se pudo: ${r.motivo}")
+                        }
                     else -> {
                         val msg = when {
                             teniaSaldo && liquidarSaldo && baseId != null ->
@@ -336,11 +371,77 @@ class ClienteDetalleViewModel(
                             else ->
                                 "Marcado como entregado ✓"
                         }
+                        Sonidos.reproducir(Sonido.LISTO)
                         mostrarMensaje(msg)
                     }
                 }
             } catch (e: Exception) {
+                Sonidos.reproducir(Sonido.ERROR)
                 mostrarMensaje("Error al entregar: ${e.message}")
+            }
+        }
+    }
+
+    /** Agrega o quita piezas de un apartado pendiente (y ajusta su total) */
+    fun editarPiezas(
+        apartadoId: Long,
+        carrito: List<com.alushestore.data.repository.CartItem>,
+        monto: Double,
+        notas: String
+    ) {
+        viewModelScope.launch {
+            try {
+                val r = repository.clientes.editarPiezas(apartadoId, carrito, monto, notas)
+                if (r != null) cargarCatalogoWeb()
+                Sonidos.reproducir(if (r is ResultadoMovimiento.Rechazado) Sonido.ERROR else Sonido.LISTO)
+                mostrarMensaje(
+                    when (r) {
+                        is ResultadoMovimiento.Rechazado -> "No se cambió: ${r.motivo}"
+                        ResultadoMovimiento.Encolado -> "Apartado actualizado — el almacén se ajusta al volver el internet"
+                        else -> "Apartado actualizado ✓"
+                    }
+                )
+            } catch (e: Exception) {
+                Sonidos.reproducir(Sonido.ERROR)
+                mostrarMensaje("No se cambió el apartado: ${e.message}")
+            }
+        }
+    }
+
+    /**
+     * Entrega todas o sólo algunas piezas de un apartado de varias piezas.
+     * @param seleccion id de pieza → cuántas se lleva hoy
+     */
+    fun entregarPiezas(
+        apartadoId: Long,
+        seleccion: Map<Long, Int>,
+        cobrar: Double,
+        vincularBaseActiva: Boolean,
+        metodoPago: MetodoPago
+    ) {
+        if (seleccion.values.sum() <= 0) return
+        viewModelScope.launch {
+            try {
+                val baseId = if (cobrar > 0.0 && vincularBaseActiva) {
+                    repository.getBaseActivaSync()?.id ?: repository.crearBase("Mi primera base")
+                } else null
+                val r = repository.clientes.entregarPiezas(
+                    apartadoId = apartadoId,
+                    seleccion = seleccion,
+                    cobrar = cobrar,
+                    baseId = baseId,
+                    metodoPago = if (cobrar > 0.0) metodoPago.name else null,
+                    vendedor = repository.vendedorActivo.ifBlank { "PRINCIPAL" }
+                )
+                val cobro = if (cobrar > 0.0) " · cobrado ${"$%,.2f".format(cobrar)}" else ""
+                Sonidos.reproducir(Sonido.LISTO)
+                mostrarMensaje(
+                    if (r.completo) "Apartado entregado completo ✓$cobro"
+                    else "Entregadas ${seleccion.values.sum()} piezas, el resto sigue apartado ✓$cobro"
+                )
+            } catch (e: Exception) {
+                Sonidos.reproducir(Sonido.ERROR)
+                mostrarMensaje("No se pudo entregar: ${e.message}")
             }
         }
     }
@@ -367,14 +468,18 @@ class ClienteDetalleViewModel(
     ) {
         viewModelScope.launch {
             when (val r = repository.clientes.cambiarEstadoApartado(apartado, nuevoEstado)) {
-                is ResultadoMovimiento.Rechazado ->
+                is ResultadoMovimiento.Rechazado -> {
+                    Sonidos.reproducir(Sonido.ERROR)
                     mostrarMensaje("No se pudo: ${r.motivo}")
+                    }
                 is ResultadoMovimiento.Encolado -> {
                     cargarCatalogoWeb()
+                    Sonidos.reproducir(if (nuevoEstado == EstadoApartado.CANCELADO) Sonido.QUITAR else Sonido.LISTO)
                     mostrarMensaje("$mensajeOk — la pieza del almacén se ajusta al volver el internet")
                 }
                 else -> {
                     if (apartado.productoRemotoId != null) cargarCatalogoWeb()
+                    Sonidos.reproducir(if (nuevoEstado == EstadoApartado.CANCELADO) Sonido.QUITAR else Sonido.LISTO)
                     mostrarMensaje(mensajeOk)
                 }
             }
@@ -390,25 +495,33 @@ class ClienteDetalleViewModel(
     ) {
         if (monto <= 0) return
         viewModelScope.launch {
-            val baseId = if (vincularBaseActiva) {
-                repository.getBaseActivaSync()?.id ?: repository.crearBase("Mi primera base")
-            } else null
-            val vendedor = repository.vendedorActivo.ifBlank { "PRINCIPAL" }
-            repository.registrarAbono(
-                apartadoId = apartadoId,
-                monto = monto,
-                nota = nota,
-                baseId = baseId,
-                metodoPago = metodoPago.name,
-                vendedor = vendedor
-            )
-            mostrarMensaje(if (baseId != null) "Abono registrado en caja ✓" else "Abono registrado ✓")
+            try {
+                val baseId = if (vincularBaseActiva) {
+                    repository.getBaseActivaSync()?.id ?: repository.crearBase("Mi primera base")
+                } else null
+                val vendedor = repository.vendedorActivo.ifBlank { "PRINCIPAL" }
+                repository.registrarAbono(
+                    apartadoId = apartadoId,
+                    monto = monto,
+                    nota = nota,
+                    baseId = baseId,
+                    metodoPago = metodoPago.name,
+                    vendedor = vendedor
+                )
+                Sonidos.reproducir(Sonido.LISTO)
+                mostrarMensaje(if (baseId != null) "Abono registrado en caja ✓" else "Abono registrado ✓")
+            } catch (e: Exception) {
+                // Antes una falla aquí cerraba la app
+                Sonidos.reproducir(Sonido.ERROR)
+                mostrarMensaje("No se registró el abono: ${e.message}")
+            }
         }
     }
 
     fun eliminarAbono(abono: AbonoEntity) {
         viewModelScope.launch {
             repository.eliminarAbono(abono)
+            Sonidos.reproducir(Sonido.QUITAR)
             mostrarMensaje("Abono eliminado")
         }
     }

@@ -79,22 +79,34 @@ class AgendaViewModel(
 
     private val _catalogoWeb = MutableStateFlow<List<ProductoRemoto>>(emptyList())
 
-    /** Catálogo completo con fotos, para elegir qué se entrega */
-    val catalogo: StateFlow<List<ProductoUnificado>> = combine(
+    /**
+     * Catálogo completo, archivados incluidos: sólo para buscar por id
+     * (la foto de un apartado viejo cuyo producto se archivó en la web).
+     */
+    private val catalogoCompleto: StateFlow<List<ProductoUnificado>> = combine(
         repository.inventario.getProductosActivos(),
         _catalogoWeb
     ) { locales, remotos ->
         ProductoUnificado.fusionar(locales.filter { it.activo }, remotos)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    /** Lo que se puede elegir para entregar: sin lo archivado en la web */
+    val catalogo: StateFlow<List<ProductoUnificado>> = catalogoCompleto
+        .map { ProductoUnificado.paraElegir(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     val apartados: StateFlow<List<ApartadoAgendable>> = combine(
         agenda.apartadosPendientes(),
         repository.getAllClientes(),
-        catalogo
-    ) { apartados, clientes, productos ->
+        catalogoCompleto,
+        agenda.piezasDeApartados()
+    ) { apartados, clientes, productos, piezas ->
         val porId = clientes.associateBy { it.id }
+        val fotoDePiezas = piezas.groupBy { it.apartadoId }
+            .mapValues { (_, ps) -> ps.firstNotNullOfOrNull { it.fotoUrl?.takeIf { f -> f.isNotBlank() } } }
         apartados.map { a ->
-            val foto = productos.firstOrNull { p ->
+            // Varias piezas: la foto de la primera que tenga; una pieza: la del catálogo
+            val foto = fotoDePiezas[a.id] ?: productos.firstOrNull { p ->
                 (a.productoId != null && p.idLocal == a.productoId) ||
                     (a.productoRemotoId != null && p.idRemoto == a.productoRemotoId)
             }?.urlImagen
@@ -140,6 +152,7 @@ class AgendaViewModel(
         viewModelScope.launch {
             agenda.guardar(entrega)
             _dia.value = inicioDelDia(entrega.fecha)
+            com.alushestore.audio.Sonidos.reproducir(com.alushestore.audio.Sonido.LISTO)
             _mensaje.value = if (entrega.id == 0L) "Entrega agendada ✓" else "Entrega actualizada ✓"
         }
     }
@@ -148,6 +161,7 @@ class AgendaViewModel(
         viewModelScope.launch {
             agenda.cancelar(entrega)
             _enfocada.value = null
+            com.alushestore.audio.Sonidos.reproducir(com.alushestore.audio.Sonido.QUITAR)
             _mensaje.value = "Entrega cancelada"
         }
     }
@@ -156,6 +170,7 @@ class AgendaViewModel(
         viewModelScope.launch {
             agenda.eliminar(entrega)
             _enfocada.value = null
+            com.alushestore.audio.Sonidos.reproducir(com.alushestore.audio.Sonido.QUITAR)
             _mensaje.value = "Entrega eliminada"
         }
     }
@@ -170,12 +185,17 @@ class AgendaViewModel(
                 when (val r = agenda.marcarEntregada(entrega, baseId, vendedor, metodo.name)) {
                     is ResultadoEntrega.Lista -> {
                         _enfocada.value = null
+                        com.alushestore.audio.Sonidos.reproducir(com.alushestore.audio.Sonido.VENTA)
                         _mensaje.value = if (r.piezaEnCola) "Entregada ✓ · la pieza se descontará al volver el internet"
                         else "Entregada ✓ · venta registrada en la base"
                     }
-                    is ResultadoEntrega.NoSePudo -> _mensaje.value = "No se registró: ${r.motivo}"
+                    is ResultadoEntrega.NoSePudo -> {
+                        com.alushestore.audio.Sonidos.reproducir(com.alushestore.audio.Sonido.ERROR)
+                        _mensaje.value = "No se registró: ${r.motivo}"
+                    }
                 }
             } catch (e: Exception) {
+                com.alushestore.audio.Sonidos.reproducir(com.alushestore.audio.Sonido.ERROR)
                 _mensaje.value = "No se registró la entrega: ${e.message}"
             }
         }

@@ -27,9 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -56,7 +54,6 @@ fun AlusheBarcodeScanner(
     onClose: () -> Unit = {}
 ) {
     val context = LocalContext.current
-    val haptic = LocalHapticFeedback.current
     var hasCameraPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
@@ -123,7 +120,8 @@ fun AlusheBarcodeScanner(
         } else {
             CameraPreviewWithScanner(
                 onBarcodeScanned = { code ->
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    // El sonido (y su vibración) lo pone quien recibe el código:
+                    // bip si lo encontró, tono de error si no
                     onBarcodeScanned(code)
                 },
                 onClose = onClose

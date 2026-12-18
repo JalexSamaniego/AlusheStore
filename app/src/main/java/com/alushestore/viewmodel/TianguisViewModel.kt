@@ -130,6 +130,7 @@ class TianguisViewModel(private val repository: AlusheRepository) : ViewModel() 
         viewModelScope.launch {
             val sesionId = _uiState.value.sesionActiva?.id ?: return@launch
             repository.agregarVentaTianguis(sesionId, descripcion, monto, metodoPago.name)
+            com.alushestore.audio.Sonidos.reproducir(com.alushestore.audio.Sonido.VENTA)
             mostrarMensaje("Venta agregada ✓")
         }
     }
@@ -144,6 +145,7 @@ class TianguisViewModel(private val repository: AlusheRepository) : ViewModel() 
     fun eliminarVenta(ventaId: Long) {
         viewModelScope.launch {
             repository.eliminarVentaTianguis(ventaId)
+            com.alushestore.audio.Sonidos.reproducir(com.alushestore.audio.Sonido.QUITAR)
             mostrarMensaje("Venta eliminada")
         }
     }
@@ -174,6 +176,7 @@ class TianguisViewModel(private val repository: AlusheRepository) : ViewModel() 
             repository.cerrarSesionTianguis(sesionId)
             repository.guardarSesionEnBase(sesionId, baseId)
             _uiState.update { it.copy(mostrarCerrarSheet = false) }
+            com.alushestore.audio.Sonidos.reproducir(com.alushestore.audio.Sonido.LISTO)
             mostrarMensaje("Sesión guardada en base ✓")
         }
     }

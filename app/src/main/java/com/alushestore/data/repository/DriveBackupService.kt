@@ -38,6 +38,11 @@ data class ClientesBackup(
     val clientes: List<ClienteEntity>,
     val apartados: List<ApartadoEntity>,
     val abonos: List<AbonoEntity> = emptyList(),
+    /**
+     * Piezas de los apartados de varias piezas (v13). Nullable porque Gson
+     * deja null en los respaldos viejos que no traen el campo.
+     */
+    val piezas: List<com.alushestore.data.local.entities.ApartadoPiezaEntity>? = null,
     val totalClientes: Int,
     val totalApartados: Int,
     val saldoPendiente: Double,

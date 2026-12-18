@@ -19,6 +19,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
@@ -784,6 +785,37 @@ fun AlusheHeader(
                                 onMetasClick()
                             }
                         )
+                        // Sonidos y vibración: se cambian sin cerrar el menú
+                        val sonidosOn by com.alushestore.audio.Sonidos.activos.collectAsStateWithLifecycle()
+                        val vibracionOn by com.alushestore.audio.Sonidos.vibracion.collectAsStateWithLifecycle()
+                        DropdownMenuItem(
+                            text = { Text("Sonidos", fontFamily = Montserrat, fontWeight = FontWeight.Medium, fontSize = 13.sp, color = AlusheInk) },
+                            leadingIcon = {
+                                Icon(if (sonidosOn) Icons.Default.VolumeUp else Icons.Default.VolumeOff, null, tint = AlusheInkMid)
+                            },
+                            trailingIcon = {
+                                Switch(
+                                    checked = sonidosOn,
+                                    onCheckedChange = { com.alushestore.audio.Sonidos.ponerActivos(it) },
+                                    colors = SwitchDefaults.colors(checkedTrackColor = AlusheGreen),
+                                    modifier = Modifier.scale(0.8f)
+                                )
+                            },
+                            onClick = { com.alushestore.audio.Sonidos.ponerActivos(!sonidosOn) }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Vibración", fontFamily = Montserrat, fontWeight = FontWeight.Medium, fontSize = 13.sp, color = AlusheInk) },
+                            leadingIcon = { Icon(Icons.Default.Vibration, null, tint = AlusheInkMid) },
+                            trailingIcon = {
+                                Switch(
+                                    checked = vibracionOn,
+                                    onCheckedChange = { com.alushestore.audio.Sonidos.ponerVibracion(it) },
+                                    colors = SwitchDefaults.colors(checkedTrackColor = AlusheGreen),
+                                    modifier = Modifier.scale(0.8f)
+                                )
+                            },
+                            onClick = { com.alushestore.audio.Sonidos.ponerVibracion(!vibracionOn) }
+                        )
                         DropdownMenuItem(
                             text = {
                                 Text(
@@ -1400,6 +1432,11 @@ fun AddVentaSheet(
                                 AlusheBarcodeScanner(
                                     onBarcodeScanned = { code ->
                                         val match = productos.find { it.sku?.equals(code, ignoreCase = true) == true }
+                                        // Bip si lo encontró; tono de error si el código no está en el catálogo
+                                        com.alushestore.audio.Sonidos.reproducir(
+                                            if (match != null) com.alushestore.audio.Sonido.ESCANEO
+                                            else com.alushestore.audio.Sonido.ERROR
+                                        )
                                         if (match != null) {
                                             val idx = carrito.indexOfFirst { it.producto.clave == match.clave }
                                             carrito = if (idx >= 0) {
@@ -1545,6 +1582,7 @@ fun AddVentaSheet(
 
                                             Button(
                                                 onClick = {
+                                                    com.alushestore.audio.Sonidos.reproducir(com.alushestore.audio.Sonido.AGREGAR)
                                                     val idx = carrito.indexOfFirst { it.producto.clave == prod.clave }
                                                     carrito = if (idx >= 0) {
                                                         carrito.toMutableList().also {

@@ -1,5 +1,7 @@
 package com.alushestore.viewmodel
 
+import com.alushestore.audio.Sonido
+import com.alushestore.audio.Sonidos
 import android.content.Context
 import android.content.Intent
 import androidx.lifecycle.ViewModel
@@ -72,7 +74,8 @@ class HomeViewModel(
         _catalogoWeb,
         repository.cola.comprometidoPorProducto()
     ) { locales, remotos, comprometido ->
-        ProductoUnificado.fusionar(locales.filter { it.activo }, remotos)
+        // Lo archivado en la web no se ofrece; fusionar sigue recibiendo todo
+        ProductoUnificado.paraElegir(ProductoUnificado.fusionar(locales.filter { it.activo }, remotos))
             .map { p ->
                 // Lo que ya se vendió sin red todavía figura con stock allá.
                 // Se resta aquí para no volver a venderlo desde este teléfono.
@@ -229,6 +232,22 @@ class HomeViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
+    // Festejo al cruzar el 100% de la meta. Sólo cuando cruza en la misma base,
+    // no al abrir la app ni al cambiar a una base que ya estaba cumplida.
+    init {
+        viewModelScope.launch {
+            var anterior: Pair<String, Double>? = null
+            progresoMetas.collect { p ->
+                val actual = p?.general?.let { it.etiqueta to it.fraccion }
+                val previa = anterior
+                if (previa != null && actual != null && previa.first == actual.first &&
+                    previa.second < 1.0 && actual.second >= 1.0
+                ) Sonidos.reproducir(Sonido.META)
+                anterior = actual
+            }
+        }
+    }
+
     fun guardarMetas(metaMensual: Double?, porVendedor: Map<String, Double?>) {
         val base = _uiState.value.baseActiva ?: run {
             mostrarMensaje("Activa una base para ponerle meta")
@@ -276,6 +295,7 @@ class HomeViewModel(
                 vendedor = vendedorActivo.value,
                 metodoPago = metodoPago.name
             )
+            Sonidos.reproducir(Sonido.VENTA)
             mostrarMensaje("Venta agregada ✓")
         }
     }
@@ -326,6 +346,7 @@ class HomeViewModel(
                                 // El servidor dijo que no: ahí sí no se vende.
                                 r.exceptionOrNull() is ErrorDeNegocio -> {
                                     revertir(yaDescontados, token)
+                                    Sonidos.reproducir(Sonido.ERROR)
                                     mostrarMensaje("${item.producto.nombre}: ${r.exceptionOrNull()?.message}")
                                     return@launch
                                 }
@@ -356,6 +377,7 @@ class HomeViewModel(
                 repository.backup.programarRespaldoInventario()
                 if (delAlmacen.isNotEmpty()) cargarCatalogoWeb()
                 cerrarAddSheet()
+                Sonidos.reproducir(Sonido.VENTA)
 
                 mostrarMensaje(
                     when {
@@ -364,6 +386,7 @@ class HomeViewModel(
                     }
                 )
             } catch (e: Exception) {
+                Sonidos.reproducir(Sonido.ERROR)
                 mostrarMensaje("Error al cobrar venta POS: ${e.message}")
             }
         }
@@ -464,8 +487,10 @@ class HomeViewModel(
                 }
 
                 cerrarAddSheet()
+                Sonidos.reproducir(Sonido.LISTO)
                 mostrarMensaje(mensaje)
             } catch (e: Exception) {
+                Sonidos.reproducir(Sonido.ERROR)
                 mostrarMensaje("No se creó el apartado: ${e.message}")
             }
         }
@@ -474,6 +499,7 @@ class HomeViewModel(
     fun eliminarVenta(ventaId: Long) {
         viewModelScope.launch {
             repository.eliminarVenta(ventaId)
+            Sonidos.reproducir(Sonido.QUITAR)
             mostrarMensaje("Venta eliminada")
         }
     }

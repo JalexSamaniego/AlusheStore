@@ -36,7 +36,13 @@ data class ProductoUnificado(
     val ubicacion: String? = null,
     val origen: OrigenProducto,
     /** Foto del catálogo web, para compartir el catálogo por WhatsApp */
-    val urlImagen: String? = null
+    val urlImagen: String? = null,
+    /**
+     * Archivado desde el admin web (también si el local está hermanado con
+     * uno archivado). No se ofrece para elegir, pero sigue existiendo para
+     * resolverlo por id. Ver [paraElegir].
+     */
+    val archivado: Boolean = false
 ) {
     /** Clave de identidad estable para listas de Compose */
     val clave: String
@@ -79,7 +85,8 @@ data class ProductoUnificado(
             precio = p.precioNumerico,
             stockDisponible = p.stock ?: 0,
             origen = OrigenProducto.WEB,
-            urlImagen = p.fotoDurable
+            urlImagen = p.fotoDurable,
+            archivado = p.estaArchivado
         )
 
         /** El SKU como llave de comparación, o null si no sirve como tal */
@@ -150,13 +157,26 @@ data class ProductoUnificado(
                     idRemoto = idRemoto,
                     origen = OrigenProducto.AMBOS,
                     // La foto sólo existe en el catálogo web
-                    urlImagen = remoto?.fotoDurable
+                    urlImagen = remoto?.fotoDurable,
+                    // Si lo archivaron en la web, el gemelo local tampoco se ofrece
+                    archivado = remoto?.estaArchivado == true
                 )
                 else local
             }
 
             return (resultado + soloRemotos).sortedBy { normalizar(it.nombre) }
         }
+
+        /**
+         * Sólo lo que se puede ofrecer: quita los archivados.
+         *
+         * Va **únicamente** en las listas donde se elige qué vender, apartar,
+         * entregar o mostrar en Stock. Nunca en [fusionar] ni en búsquedas por
+         * id: ventas, apartados y movimientos viejos de un producto archivado
+         * tienen que seguir encontrándolo.
+         */
+        fun paraElegir(lista: List<ProductoUnificado>): List<ProductoUnificado> =
+            lista.filterNot { it.archivado }
 
         /** minúsculas, sin acentos, sin espacios de más y sin emojis de adorno */
         fun normalizar(texto: String): String =

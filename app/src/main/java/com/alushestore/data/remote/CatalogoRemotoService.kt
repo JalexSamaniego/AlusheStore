@@ -52,8 +52,17 @@ data class ProductoRemoto(
     /** Copia de la foto en Supabase Storage (el nombre es histórico). No caduca. */
     @SerializedName("url_github") val urlGithub: String? = null,
     val fuente: String? = null,
-    val actualizado: String? = null
+    val actualizado: String? = null,
+    /**
+     * El admin web ya no borra productos: los archiva. Nullable a propósito,
+     * para no tronar si una respuesta no trae la columna; null = no archivado.
+     * La app nunca escribe este campo.
+     */
+    val archivado: Boolean? = null
 ) {
+    /** Archivado en la web: no se ofrece para vender, apartar ni entregar */
+    val estaArchivado: Boolean get() = archivado == true
+
     /**
      * Precio de **una pieza**.
      *
@@ -82,8 +91,8 @@ data class ProductoRemoto(
      */
     val fotoDurable: String? get() = urlGithub?.takeIf { it.isNotBlank() } ?: urlImagen?.takeIf { it.isNotBlank() }
 
-    val disponible: Boolean get() = (stock ?: 0) > 0 && !estado.equals("Agotado", ignoreCase = true)
-    val stockBajo: Boolean get() = stockMinimo != null && (stock ?: 0) <= stockMinimo
+    val disponible: Boolean get() = !estaArchivado && (stock ?: 0) > 0 && !estado.equals("Agotado", ignoreCase = true)
+    val stockBajo: Boolean get() = !estaArchivado && stockMinimo != null && (stock ?: 0) <= stockMinimo
 
     /** Margen sobre costo, con los mismos criterios que usa la app para sus ventas. */
     val margenSobreCosto: Int?
@@ -385,7 +394,11 @@ class CatalogoRemotoService(
 
             if (conn.responseCode !in 200..299) {
                 val detalle = conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                return@withContext Result.failure(ErrorDeNegocio(traducirError(conn.responseCode, detalle)))
+                // Nombre repetido (quizá de un producto archivado): sólo se avisa,
+                // nunca se borra ni se sobrescribe el que ya existe.
+                val mensaje = if (esNombreDuplicado(conn.responseCode, detalle)) MENSAJE_NOMBRE_DUPLICADO
+                else traducirError(conn.responseCode, detalle)
+                return@withContext Result.failure(ErrorDeNegocio(mensaje))
             }
 
             val cuerpo = conn.inputStream.bufferedReader().use { it.readText() }.trim()
@@ -444,8 +457,19 @@ class CatalogoRemotoService(
         else -> "Error $codigo al mover el stock: ${detalle.take(140)}"
     }
 
-    private companion object {
-        const val PAGINA = 500
-        const val TIMEOUT_MS = 15_000
+    companion object {
+        private const val PAGINA = 500
+        private const val TIMEOUT_MS = 15_000
+
+        const val MENSAJE_NOMBRE_DUPLICADO =
+            "Ya existe un producto con ese nombre, puede estar archivado: " +
+                "restáuralo desde el admin web o usa otro nombre"
+
+        /**
+         * `nombre` es único en Supabase. PostgREST responde 409 con el código
+         * 23505 (unique_violation) cuando el alta choca con uno que ya existe.
+         */
+        fun esNombreDuplicado(codigo: Int, detalle: String): Boolean =
+            codigo == 409 || detalle.contains("23505") || detalle.contains("duplicate key", ignoreCase = true)
     }
 }

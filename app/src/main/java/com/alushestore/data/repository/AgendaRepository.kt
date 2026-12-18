@@ -44,6 +44,9 @@ class AgendaRepository(
 
     fun apartadosPendientes() = db.apartadoDao().getApartadosPendientes()
 
+    /** Piezas de los apartados de varias piezas, para su foto */
+    fun piezasDeApartados() = db.apartadoPiezaDao().todas()
+
     suspend fun porId(id: Long): EntregaEntity? = dao.porId(id)
 
     /** Crea o actualiza, y deja armados sus recordatorios */

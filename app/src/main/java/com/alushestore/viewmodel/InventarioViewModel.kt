@@ -111,8 +111,16 @@ class InventarioViewModel(
         ProductoUnificado.fusionar(locales.filter { it.activo }, remotos)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    /**
+     * Lo que se muestra y se puede elegir en Stock: sin lo archivado en la web.
+     * [_catalogoFusionado] se queda completo para las búsquedas por id.
+     */
+    private val _catalogoVisible: StateFlow<List<ProductoUnificado>> = _catalogoFusionado
+        .map { ProductoUnificado.paraElegir(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     /** Las categorías de los dos orígenes juntas, para los chips de filtro */
-    val categoriasUnificadas: StateFlow<List<String>> = _catalogoFusionado
+    val categoriasUnificadas: StateFlow<List<String>> = _catalogoVisible
         .map { lista ->
             lista.mapNotNull { it.categoria?.trim() }
                 .filter { it.isNotBlank() }
@@ -123,7 +131,7 @@ class InventarioViewModel(
 
     /** El catálogo único ya filtrado por búsqueda y categoría, listo para la lista del POS */
     val catalogoUnificado: StateFlow<List<ProductoUnificado>> = combine(
-        _catalogoFusionado,
+        _catalogoVisible,
         _query,
         _categoriaFiltro
     ) { lista, query, categoria ->
@@ -246,6 +254,7 @@ class InventarioViewModel(
     fun onBarcodeScanned(code: String) {
         _query.value = code
         _scannerActivo.value = false
+        com.alushestore.audio.Sonidos.reproducir(com.alushestore.audio.Sonido.ESCANEO)
         mostrarMensaje("Código escaneado: $code")
     }
 
@@ -641,7 +650,7 @@ class InventarioViewModel(
             try {
                 val uri = Exportador.inventario(
                     context.applicationContext,
-                    _catalogoFusionado.value,
+                    _catalogoVisible.value,
                     incluirCostos = !_modoPrivacidad.value
                 )
                 Exportador.compartir(context, uri, "Exportar inventario")
