@@ -157,7 +157,8 @@ class AlusheRepository(
     suspend fun agregarCliente(nombre: String, telefono: String = "", notas: String = ""): Long =
         clientes.agregarCliente(nombre, telefono, notas)
     suspend fun editarCliente(cliente: ClienteEntity) = clientes.editarCliente(cliente)
-    suspend fun eliminarCliente(cliente: ClienteEntity) = clientes.eliminarCliente(cliente)
+    suspend fun eliminarCliente(cliente: ClienteEntity, devolvioDinero: Boolean = false) =
+        clientes.eliminarCliente(cliente, devolvioDinero)
 
     // ── Apartados y Abonos ────────────────────────────────────────────────────
 
@@ -191,7 +192,8 @@ class AlusheRepository(
     )
 
     suspend fun editarApartado(apartado: ApartadoEntity) = clientes.editarApartado(apartado)
-    suspend fun eliminarApartado(apartadoId: Long) = clientes.eliminarApartado(apartadoId)
+    suspend fun eliminarApartado(apartadoId: Long, devolvioDinero: Boolean = false) =
+        clientes.eliminarApartado(apartadoId, devolvioDinero)
     suspend fun marcarApartadoEntregado(apartadoId: Long) = clientes.marcarApartadoEntregado(apartadoId)
 
     suspend fun registrarAbono(

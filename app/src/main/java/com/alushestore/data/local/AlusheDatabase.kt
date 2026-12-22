@@ -392,6 +392,16 @@ val MIGRATION_12_13 = object : Migration(12, 13) {
     }
 }
 
+/**
+ * Clientes archivados. Sólo agrega una columna: los que ya existen quedan con
+ * NULL (activos) y ninguna fila se reescribe.
+ */
+val MIGRATION_13_14 = object : Migration(13, 14) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `clientes` ADD COLUMN `archivadoEn` INTEGER DEFAULT NULL")
+    }
+}
+
 @Database(
     entities = [
         com.alushestore.data.local.entities.ApartadoPiezaEntity::class,
@@ -410,7 +420,7 @@ val MIGRATION_12_13 = object : Migration(12, 13) {
         CorteVendedorEntity::class,
         MovimientoPendienteEntity::class
     ],
-    version = 13,
+    version = 14,
     exportSchema = false
 )
 abstract class AlusheDatabase : RoomDatabase() {
@@ -453,7 +463,7 @@ abstract class AlusheDatabase : RoomDatabase() {
                 .addMigrations(
                     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4,
                     MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
-                    MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13
+                    MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14
                 )
                 // SIN fallbackToDestructiveMigration, a propósito.
                 //

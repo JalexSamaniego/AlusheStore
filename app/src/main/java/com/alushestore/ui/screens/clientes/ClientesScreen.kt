@@ -43,6 +43,8 @@ fun ClientesScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
+    val archivados by viewModel.archivados.collectAsStateWithLifecycle()
+    var verArchivados by remember { mutableStateOf(false) }
 
     val accountPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
@@ -134,6 +136,12 @@ fun ClientesScreen(
                             )
                         }
                         Spacer(Modifier.width(4.dp))
+                    }
+                    // Sólo aparece si hay alguien archivado
+                    if (archivados.isNotEmpty()) {
+                        IconButton(onClick = { verArchivados = true }, modifier = Modifier.bounce()) {
+                            Icon(Icons.Default.Archive, "Clientes archivados", tint = AlusheCream.copy(alpha = 0.7f))
+                        }
                     }
                     if (uiState.isRespaldando) {
                         Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
@@ -228,7 +236,7 @@ fun ClientesScreen(
                             resumen = uiState.resumenes[cliente.id],
                             onClick = { onClienteClick(cliente.id) },
                             onEdit = { viewModel.abrirEditClienteSheet(cliente) },
-                            onDelete = { viewModel.eliminarCliente(cliente) }
+                            onDelete = { viewModel.pedirBaja(cliente) }
                         )
                     }
                 }
@@ -237,6 +245,17 @@ fun ClientesScreen(
     }
 
     ClientesModals(viewModel = viewModel)
+
+    if (verArchivados) {
+        ArchivadosSheet(
+            clientes = archivados,
+            onDismiss = { verArchivados = false },
+            onRestaurar = { c ->
+                if (archivados.size <= 1) verArchivados = false
+                viewModel.restaurarCliente(c)
+            }
+        )
+    }
 }
 
 // ── Modals ────────────────────────────────────────────────────────────────────
@@ -245,6 +264,16 @@ fun ClientesScreen(
 fun ClientesModals(viewModel: ClientesViewModel) {
     val showAddSheet by viewModel.showAddClienteSheet.collectAsStateWithLifecycle()
     val clienteEditando by viewModel.clienteEditando.collectAsStateWithLifecycle()
+    val baja by viewModel.baja.collectAsStateWithLifecycle()
+
+    baja?.let { b ->
+        BajaClienteDialog(
+            cliente = b.cliente,
+            resumen = b.resumen,
+            onDismiss = { viewModel.cerrarBaja() },
+            onConfirmar = { devolvio -> viewModel.confirmarBaja(b.cliente, devolvio) }
+        )
+    }
 
     if (showAddSheet) {
         AddClienteSheet(
@@ -278,8 +307,6 @@ fun ClienteListCard(
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
-    var showDeleteDialog by remember { mutableStateOf(false) }
-
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -366,29 +393,13 @@ fun ClienteListCard(
                 IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
                     Icon(Icons.Default.Edit, null, tint = AlusheInkMid, modifier = Modifier.size(17.dp))
                 }
-                IconButton(onClick = { showDeleteDialog = true }, modifier = Modifier.size(36.dp)) {
+                IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
                     Icon(Icons.Default.Delete, null, tint = AlusheRed.copy(alpha = 0.55f), modifier = Modifier.size(17.dp))
                 }
             }
         }
     }
 
-    if (showDeleteDialog) {
-        AlertDialog(
-            onDismissRequest = { showDeleteDialog = false },
-            title = { Text("¿Eliminar cliente?") },
-            text = { Text("Se eliminarán \"${cliente.nombre}\" y todos sus apartados. Esta acción no se puede deshacer.") },
-            confirmButton = {
-                TextButton(
-                    onClick = { showDeleteDialog = false; onDelete() },
-                    colors = ButtonDefaults.textButtonColors(contentColor = AlusheRed)
-                ) { Text("Eliminar") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDeleteDialog = false }) { Text("Cancelar") }
-            }
-        )
-    }
 }
 
 // ── AddClienteSheet ───────────────────────────────────────────────────────────

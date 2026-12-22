@@ -227,7 +227,10 @@ class BackupRepository(
         val existingClientes = db.clienteDao().getAllClientesSync().associateBy { it.id }
         for (cliente in backup.clientes) {
             if (existingClientes.containsKey(cliente.id)) {
-                db.clienteDao().updateCliente(cliente)
+                // Un respaldo anterior no debe desarchivar a nadie
+                db.clienteDao().updateCliente(
+                    cliente.copy(archivadoEn = cliente.archivadoEn ?: existingClientes[cliente.id]?.archivadoEn)
+                )
             } else {
                 db.clienteDao().insertCliente(cliente)
             }

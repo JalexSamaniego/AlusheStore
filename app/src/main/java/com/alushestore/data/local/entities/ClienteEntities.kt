@@ -13,7 +13,9 @@ data class ClienteEntity(
     val nombre: String,
     val telefono: String = "",
     val notas: String = "",
-    val fechaCreacion: Long = System.currentTimeMillis()
+    val fechaCreacion: Long = System.currentTimeMillis(),
+    /** Cuándo se archivó; null = activo. Archivar conserva apartados, abonos y ventas. */
+    val archivadoEn: Long? = null
 )
 
 @Entity(

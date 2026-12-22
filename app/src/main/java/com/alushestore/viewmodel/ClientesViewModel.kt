@@ -20,6 +20,7 @@ import com.alushestore.data.remote.CatalogoRemotoService
 import com.alushestore.data.remote.ProductoRemoto
 import com.alushestore.data.repository.ResultadoMovimiento
 import com.alushestore.domain.ProductoUnificado
+import com.alushestore.domain.ResumenBaja
 import com.google.api.client.googleapis.extensions.android.gms.auth.UserRecoverableAuthIOException
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -95,11 +96,53 @@ class ClientesViewModel(private val repository: AlusheRepository) : ViewModel() 
         }
     }
 
-    fun eliminarCliente(cliente: ClienteEntity) {
+    // ── Baja de clientes ──────────────────────────────────────────────────────
+
+    /** Cliente por dar de baja con lo que tiene detrás; null = sin diálogo */
+    data class BajaPendiente(val cliente: ClienteEntity, val resumen: ResumenBaja)
+
+    private val _baja = MutableStateFlow<BajaPendiente?>(null)
+    val baja: StateFlow<BajaPendiente?> = _baja.asStateFlow()
+
+    val archivados: StateFlow<List<ClienteEntity>> = repository.clientes.getClientesArchivados()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Reúne qué se conserva y qué cambia antes de preguntar */
+    fun pedirBaja(cliente: ClienteEntity) {
+        viewModelScope.launch { _baja.value = BajaPendiente(cliente, repository.clientes.resumenDeBaja(cliente.id)) }
+    }
+
+    fun cerrarBaja() { _baja.value = null }
+
+    fun confirmarBaja(cliente: ClienteEntity, devolvioDinero: Boolean) {
+        _baja.value = null
         viewModelScope.launch {
-            repository.eliminarCliente(cliente)
-            Sonidos.reproducir(Sonido.QUITAR)
-            mostrarMensaje("Cliente eliminado")
+            try {
+                val r = repository.eliminarCliente(cliente, devolvioDinero)
+                val almacen = r.almacen
+                Sonidos.reproducir(if (almacen is ResultadoMovimiento.Rechazado) Sonido.ERROR else Sonido.QUITAR)
+                mostrarMensaje(
+                    when {
+                        r.borrado -> "Cliente eliminado"
+                        almacen is ResultadoMovimiento.Rechazado ->
+                            "Archivado, pero el almacén no aceptó una pieza: ${almacen.motivo}. Revisa el stock"
+                        almacen is ResultadoMovimiento.Encolado ->
+                            "Cliente archivado — el almacén se ajusta al volver el internet"
+                        else -> "Cliente archivado ✓ · su historial se conserva"
+                    }
+                )
+            } catch (e: Exception) {
+                Sonidos.reproducir(Sonido.ERROR)
+                mostrarMensaje("No se pudo dar de baja: ${e.message}")
+            }
+        }
+    }
+
+    fun restaurarCliente(cliente: ClienteEntity) {
+        viewModelScope.launch {
+            repository.clientes.restaurarCliente(cliente.id)
+            Sonidos.reproducir(Sonido.LISTO)
+            mostrarMensaje("${cliente.nombre} está de vuelta ✓")
         }
     }
 
@@ -320,9 +363,9 @@ class ClienteDetalleViewModel(
         }
     }
 
-    fun eliminarApartado(apartadoId: Long) {
+    fun eliminarApartado(apartadoId: Long, devolvioDinero: Boolean = false) {
         viewModelScope.launch {
-            val r = repository.clientes.eliminarApartado(apartadoId)
+            val r = repository.clientes.eliminarApartado(apartadoId, devolvioDinero)
             if (r != null) cargarCatalogoWeb()
             Sonidos.reproducir(Sonido.QUITAR)
             mostrarMensaje(

@@ -197,7 +197,7 @@ fun ClienteDetalleScreen(
                             ApartadoCard(
                                 item = item,
                                 onEdit = { viewModel.abrirEditApartadoSheet(item) },
-                                onDelete = { viewModel.eliminarApartado(item.apartado.id) },
+                                onDelete = { devolvio -> viewModel.eliminarApartado(item.apartado.id, devolvio) },
                                 onEntregar = {
                                     // Con varias piezas siempre se elige qué se lleva
                                     if (item.estaLiquidado && !item.tienePiezas) {
@@ -353,7 +353,7 @@ private fun ClienteDetalleModals(
 private fun ApartadoCard(
     item: ApartadoConAbonos,
     onEdit: () -> Unit,
-    onDelete: () -> Unit,
+    onDelete: (devolvioDinero: Boolean) -> Unit,
     onEntregar: () -> Unit,
     onCancelar: () -> Unit,
     onReactivar: () -> Unit,
@@ -760,34 +760,11 @@ private fun ApartadoCard(
     }
 
     if (showDeleteDialog) {
-        val avisoBase = if (abonos.any { it.baseId != null }) {
-            " Los abonos registrados en la base abierta actual también se revertirán."
-        } else ""
-        val avisoStock = if (pendiente && tienePiezaReservada) {
-            if (item.tienePiezas) " Las piezas que no se ha llevado volverán al stock disponible."
-            else " La pieza reservada volverá al stock disponible."
-        } else ""
-        AlertDialog(
-            onDismissRequest = { showDeleteDialog = false },
-            containerColor = AlusheWhite,
-            title = { Text("¿Eliminar registro?", fontFamily = Montserrat, fontWeight = FontWeight.Bold) },
-            text = {
-                Text(
-                    "Se eliminará \"${apartado.descripcion}\" por ${apartado.monto.toMXN()}.$avisoStock$avisoBase Esta acción no se puede deshacer.",
-                    fontFamily = DmSans
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = { showDeleteDialog = false; onDelete() },
-                    colors = ButtonDefaults.textButtonColors(contentColor = AlusheRed)
-                ) { Text("Eliminar", fontFamily = Montserrat, fontWeight = FontWeight.Bold) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDeleteDialog = false }) {
-                    Text("Cancelar", fontFamily = Montserrat, color = AlusheInkMid)
-                }
-            }
+        EliminarApartadoDialog(
+            item = item,
+            tienePiezaReservada = tienePiezaReservada,
+            onDismiss = { showDeleteDialog = false },
+            onConfirmar = { devolvio -> showDeleteDialog = false; onDelete(devolvio) }
         )
     }
 

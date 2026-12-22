@@ -17,6 +17,8 @@ import com.alushestore.data.local.entities.TipoApartado
 import com.alushestore.data.local.entities.VentaEntity
 import com.alushestore.domain.CalculadoraMetricas
 import com.alushestore.domain.ProductoUnificado
+import com.alushestore.domain.ReglasBaja
+import com.alushestore.domain.ResumenBaja
 import com.alushestore.ui.widgets.AlusheWidgetUpdater
 import com.alushestore.workers.AgendaRecordatorios
 import kotlinx.coroutines.flow.Flow
@@ -56,40 +58,79 @@ class ClientesRepository(
         backupRepository?.programarRespaldoClientes()
     }
 
+    fun getClientesArchivados(): Flow<List<ClienteEntity>> = db.clienteDao().getClientesArchivados()
+
+    /** Qué tiene el cliente detrás, para explicarlo antes de darlo de baja */
+    suspend fun resumenDeBaja(clienteId: Long): ResumenBaja =
+        ResumenBaja.de(db.apartadoDao().getApartadosConAbonosByClienteSync(clienteId))
+
+    /** @property borrado true si se borró (no tenía apartados); false si se archivó */
+    data class ResultadoBaja(val borrado: Boolean, val almacen: ResultadoMovimiento?)
+
     /**
-     * Borra al cliente con todos sus apartados (cascada de Room),
-     * liberando stock reservado, revirtiendo abonos en bases abiertas y
-     * cancelando entregas agendadas pendientes.
+     * Da de baja a un cliente **sin tocar las ventas ya cobradas**.
+     *
+     * - Sin apartados: se borra.
+     * - Con apartados: se archiva. Borrarlo se llevaría sus apartados y abonos
+     *   por la cascada de Room.
+     * - Sus apartados pendientes se cancelan, para que las piezas vuelvan al
+     *   stock y no se queden reservadas a nombre de alguien que ya no se ve.
+     * - Las ventas de abonos sólo se quitan si [devolvioDinero] y el apartado
+     *   nunca se entregó, ni en parte ([ReglasBaja]).
      */
-    suspend fun eliminarCliente(cliente: ClienteEntity) {
-        val apartados = db.apartadoDao().getApartadosByClienteSync(cliente.id)
-        var tocoInventarioLocal = false
-        apartados.forEach { ap ->
-            if (ap.estado == EstadoApartado.PENDIENTE && usaInventarioLocal(ap)) tocoInventarioLocal = true
-            liberarPiezaSiPendiente(ap, "Cliente eliminado")
+    suspend fun eliminarCliente(cliente: ClienteEntity, devolvioDinero: Boolean = false): ResultadoBaja {
+        val borrado = db.withTransaction {
+            val vacio = db.apartadoDao().getApartadosByClienteSync(cliente.id).isEmpty()
+            if (vacio) db.clienteDao().deleteCliente(cliente)
+            vacio
+        }
+        if (borrado) {
+            backupRepository?.programarRespaldoClientes()
+            return ResultadoBaja(borrado = true, almacen = null)
         }
 
-        var quitoDeBase = false
-        val entregasCanceladas = mutableListOf<Long>()
-        db.withTransaction {
-            for (ap in apartados) {
-                db.abonoDao().getAbonosByApartadoSync(ap.id).forEach { abono ->
-                    if (eliminarIngresoDeAbonoSiBaseAbierta(abono)) quitoDeBase = true
-                }
-                db.entregaDao().pendientesPorApartado(ap.id).forEach { entrega ->
-                    db.entregaDao().actualizar(
-                        entrega.copy(estado = EstadoEntrega.CANCELADA.name, apartadoId = null)
-                    )
-                    entregasCanceladas += entrega.id
-                }
+        var peor: ResultadoMovimiento? = null
+        db.apartadoDao().getApartadosConAbonosByClienteSync(cliente.id)
+            .filter { it.apartado.estado == EstadoApartado.PENDIENTE }
+            .forEach { item ->
+                if (ReglasBaja.revierteVentas(item, devolvioDinero)) marcarAbonosDevueltos(item)
+                peor = peorResultado(peor, cambiarEstadoApartado(item.apartado, EstadoApartado.CANCELADO))
             }
-            db.clienteDao().deleteCliente(cliente)
-        }
-
-        entregasCanceladas.forEach { id -> appContext?.let { AgendaRecordatorios.cancelar(it, id) } }
-        if (quitoDeBase) refrescarWidgets()
-        if (tocoInventarioLocal) backupRepository?.programarRespaldoInventario()
+        db.clienteDao().setArchivado(cliente.id, System.currentTimeMillis())
         backupRepository?.programarRespaldoClientes()
+        return ResultadoBaja(borrado = false, almacen = peor)
+    }
+
+    suspend fun restaurarCliente(clienteId: Long) {
+        db.clienteDao().setArchivado(clienteId, null)
+        backupRepository?.programarRespaldoClientes()
+    }
+
+    /**
+     * El dinero se devolvió: quita las ventas de esos abonos (sólo en bases
+     * abiertas) y deja cada abono en $0 con su monto original en la nota. Así
+     * queda el historial, y si el apartado se reactiva no aparece como pagado.
+     */
+    private suspend fun marcarAbonosDevueltos(item: ApartadoConAbonos) {
+        var quitoDeBase = false
+        db.withTransaction {
+            item.abonos.filter { it.monto > 0.0 }.forEach { abono ->
+                val quitada = eliminarIngresoDeAbonoSiBaseAbierta(abono)
+                if (quitada) quitoDeBase = true
+                val nota = listOf("Devuelto ${"$%,.2f".format(java.util.Locale.US, abono.monto)}", abono.nota)
+                    .filter { it.isNotBlank() }.joinToString(" · ")
+                db.abonoDao().updateAbono(
+                    // En una base cerrada la venta se queda, y el abono conserva su enlace
+                    abono.copy(
+                        monto = 0.0, nota = nota,
+                        baseId = if (quitada) null else abono.baseId,
+                        ventaId = if (quitada) null else abono.ventaId
+                    )
+                )
+            }
+            db.apartadoDao().updateAnticipo(item.apartado.id, 0.0)
+        }
+        if (quitoDeBase) refrescarWidgets()
     }
 
     // ── Apartados y Abonos ────────────────────────────────────────────────────
@@ -696,10 +737,13 @@ class ClientesRepository(
     }
 
     /**
-     * Borra el apartado devolviendo antes la pieza reservada, revirtiendo
-     * abonos de bases abiertas y cancelando entregas agendadas pendientes.
+     * Borra el registro del apartado devolviendo antes la pieza reservada y
+     * cancelando sus entregas agendadas. **Sus ventas se quedan en la base**,
+     * salvo que nunca se haya entregado y [devolvioDinero] sea true.
      */
-    suspend fun eliminarApartado(apartadoId: Long): ResultadoMovimiento? {
+    suspend fun eliminarApartado(apartadoId: Long, devolvioDinero: Boolean = false): ResultadoMovimiento? {
+        val revertir = db.apartadoDao().getApartadoConAbonosById(apartadoId)
+            ?.let { ReglasBaja.revierteVentas(it, devolvioDinero) } == true
         val apartado = db.apartadoDao().getApartadoByIdSync(apartadoId)
         // Se calcula antes de borrar: las piezas se van en cascada con el apartado
         val tocaLocal = apartado?.let { usaInventarioLocal(it) } == true
@@ -708,7 +752,7 @@ class ClientesRepository(
         var quitoDeBase = false
         val entregasCanceladas = mutableListOf<Long>()
         db.withTransaction {
-            db.abonoDao().getAbonosByApartadoSync(apartadoId).forEach { abono ->
+            if (revertir) db.abonoDao().getAbonosByApartadoSync(apartadoId).forEach { abono ->
                 if (eliminarIngresoDeAbonoSiBaseAbierta(abono)) quitoDeBase = true
             }
             db.entregaDao().pendientesPorApartado(apartadoId).forEach { entrega ->

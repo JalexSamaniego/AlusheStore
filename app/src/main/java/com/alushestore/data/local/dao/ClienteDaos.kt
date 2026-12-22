@@ -13,9 +13,14 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface ClienteDao {
 
-    @Query("SELECT * FROM clientes ORDER BY nombre COLLATE NOCASE ASC")
+    /** Sólo los activos: es la lista para ver y elegir */
+    @Query("SELECT * FROM clientes WHERE archivadoEn IS NULL ORDER BY nombre COLLATE NOCASE ASC")
     fun getAllClientes(): Flow<List<ClienteEntity>>
 
+    @Query("SELECT * FROM clientes WHERE archivadoEn IS NOT NULL ORDER BY nombre COLLATE NOCASE ASC")
+    fun getClientesArchivados(): Flow<List<ClienteEntity>>
+
+    /** Todos, archivados incluidos: lo usa el respaldo, que no debe perder a nadie */
     @Query("SELECT * FROM clientes ORDER BY nombre COLLATE NOCASE ASC")
     suspend fun getAllClientesSync(): List<ClienteEntity>
 
@@ -28,6 +33,9 @@ interface ClienteDao {
 
     @Update
     suspend fun updateCliente(cliente: ClienteEntity)
+
+    @Query("UPDATE clientes SET archivadoEn = :cuando WHERE id = :id")
+    suspend fun setArchivado(id: Long, cuando: Long?)
 
     @Delete
     suspend fun deleteCliente(cliente: ClienteEntity)
@@ -88,6 +96,10 @@ interface ApartadoDao {
         ORDER BY CASE estado WHEN 'PENDIENTE' THEN 0 ELSE 1 END, fecha DESC
     """)
     fun getApartadosConAbonosByCliente(clienteId: Long): Flow<List<ApartadoConAbonos>>
+
+    @Transaction
+    @Query("SELECT * FROM apartados WHERE clienteId = :clienteId")
+    suspend fun getApartadosConAbonosByClienteSync(clienteId: Long): List<ApartadoConAbonos>
 
     @Transaction
     @Query("SELECT * FROM apartados WHERE id = :id")
