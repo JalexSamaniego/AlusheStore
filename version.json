@@ -1,8 +1,8 @@
 {
-  "versionCode": 12,
-  "versionName": "2.4.0",
-  "titulo": "Actualización v2.4.0 disponible",
-  "notas": "• Apartados de varias piezas, armados como el carrito del POS, con descuento\n• Agrega o quita piezas de un apartado ya creado\n• Entrega parcial: el cliente se lleva algunas piezas y el resto sigue apartado\n• Los productos archivados en la web ya no aparecen para vender o apartar\n• Sonidos al cobrar (caja registradora), escanear, agregar y más; se apagan en el menú ⋮",
+  "versionCode": 13,
+  "versionName": "2.4.1",
+  "titulo": "Actualización v2.4.1 disponible",
+  "notas": "• Corregido: borrar un cliente o un apartado ya no borra las ventas cobradas\n• Los clientes con apartados se archivan y se pueden restaurar\n• Si hay abonos sin entregar, la app pregunta si devolviste el dinero\n• El aviso dice claramente qué se conserva y qué cambia",
   "apkUrl": "https://github.com/JalexSamaniego/AlusheStore/releases/latest/download/AlusheStore.apk",
-  "sha256": "54ef7c4f577adbcf2faf1018c270d1326505436a1d80358b9e2ded1253224e59"
+  "sha256": "02014c278ab271644c78b83f9facd946ae9b47ec2b78b5d8808c324f0e66f1a9"
 }
